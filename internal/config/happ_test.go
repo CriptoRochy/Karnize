@@ -1,0 +1,23 @@
+package config
+
+import "testing"
+
+func TestHappProxyConfig(t *testing.T) {
+	for _, raw := range []string{"", "socks5://127.0.0.1:10808", "http://[::1]:10809"} {
+		c := Default()
+		c.HappProxy = raw
+		parsed, err := Parse([]byte(Render(c)))
+		if err != nil || parsed.HappProxy != raw {
+			t.Fatalf("round trip for %q: %#v, %v", raw, parsed, err)
+		}
+	}
+	for _, raw := range []string{
+		"https://127.0.0.1:10808", "http://example.com:1080", "http://127.0.0.1",
+		"socks5://127.0.0.1:0", "socks5://127.0.0.1:65536",
+		"http://user:password@127.0.0.1:8080", "http://127.0.0.1:8080/?url=a",
+	} {
+		if _, err := ParseHappProxy(raw); err == nil {
+			t.Errorf("accepted invalid endpoint %q", raw)
+		}
+	}
+}

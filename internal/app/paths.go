@@ -32,6 +32,4 @@ func LockPath() string   { return filepath.Join(Dir(), "karnize.lock") }
 const (
 	RepoURL   = "https://github.com/CriptoRochy/Karnize"
 	IssuesURL = RepoURL + "/issues"
-	// UpstreamURL is the code Karnize is based on: Kordon 1.2.2 by Efimov Dev, GPL-3.0.
-	UpstreamURL = "https://github.com/ef1m03/kordon/tree/v1.2.2"
 )

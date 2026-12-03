@@ -22,6 +22,7 @@ import (
 	"github.com/CriptoRochy/Karnize/internal/app"
 	"github.com/CriptoRochy/Karnize/internal/config"
 	"github.com/CriptoRochy/Karnize/internal/guard"
+	"github.com/CriptoRochy/Karnize/internal/happ"
 	"github.com/CriptoRochy/Karnize/internal/procs"
 )
 
@@ -87,6 +88,7 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/countries", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, countryList()) })
 	mux.HandleFunc("POST /api/do", s.do)
+	mux.HandleFunc("POST /api/happ-profile", happProfile)
 
 	srv := &http.Server{Handler: s.guardRequest(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -173,6 +175,7 @@ type appJSON struct {
 	Enabled bool      `json:"enabled"`
 	Running bool      `json:"running"`
 	Status  string    `json:"status"`
+	Reason  string    `json:"reason,omitempty"`
 	Rule    *ruleJSON `json:"rule"`
 }
 
@@ -192,15 +195,19 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		running[p.AppID] = true
 	}
 	groupStatus := map[string]string{}
+	groupReason := map[string]string{}
 	for _, gr := range snap.Groups {
 		st := [...]string{"starting", "ok", "frozen", "blocked"}[gr.Status]
 		for _, a := range gr.Apps {
 			groupStatus[a] = st
+			if gr.Reason != guard.NoReason {
+				groupReason[a] = reasonText(gr.Reason)
+			}
 		}
 	}
 	var apps []appJSON
 	for _, p := range procs.Presets {
-		a := appJSON{ID: p.ID, Name: p.Name, Enabled: slices.Contains(cfg.Apps, p.ID), Running: running[p.ID], Status: groupStatus[p.Name]}
+		a := appJSON{ID: p.ID, Name: p.Name, Enabled: slices.Contains(cfg.Apps, p.ID), Running: running[p.ID], Status: groupStatus[p.Name], Reason: groupReason[p.Name]}
 		if r, ok := cfg.AppRules[p.ID]; ok {
 			rj := ruleOf(r)
 			a.Rule = &rj
@@ -209,7 +216,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	}
 	for _, c := range cfg.CustomApps {
 		id := strings.ToLower(c.Name)
-		a := appJSON{ID: id, Name: c.Name, Custom: true, Match: c.Match, Enabled: true, Running: running[id], Status: groupStatus[c.Name]}
+		a := appJSON{ID: id, Name: c.Name, Custom: true, Match: c.Match, Enabled: true, Running: running[id], Status: groupStatus[c.Name], Reason: groupReason[c.Name]}
 		if r, ok := cfg.AppRules[id]; ok {
 			rj := ruleOf(r)
 			a.Rule = &rj
@@ -244,7 +251,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		"status": panelStatus(snap), "statusText": StatusLine(snap), "reason": reasonKey(snap.Reason), "reasonText": reasonText(snap.Reason),
 		"graceLeft": int(snap.GraceLeft.Seconds()), "paused": snap.Paused(), "pausedUntil": pausedUntil,
 		"ip": snap.IP, "country": countryOf(snap.Country), "ip6": snap.IP6, "country6": countryOf(snap.Country6),
-		"others": snap.Others, "offline": snap.Offline, "allowedNow": snap.AllowedNow,
+		"happ": snap.Happ, "routes": snap.Routes, "others": snap.Others, "offline": snap.Offline, "allowedNow": snap.AllowedNow,
 		"dns": snap.DNS, "dnsCountry": countryOf(snap.DNSCountry), "dnsLeak": snap.DNSLeak,
 		"netId": snap.NetID, "network": snap.Network, "trusted": trusted,
 		"apps": apps, "allow": ruleOf(cfg.Allow),
@@ -252,7 +259,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 			"grace": int(cfg.Grace.D().Seconds()), "close_timeout": int(cfg.CloseTimeout.D().Seconds()),
 			"check_interval": int(cfg.CheckInterval.D().Seconds()), "min_agree": cfg.MinAgree,
 			"freeze_on_network_change": cfg.FreezeOnNetworkChange, "block_when_offline": cfg.BlockWhenOffline,
-			"check_ipv6": cfg.CheckIPv6, "dns_check": cfg.DNSCheck, "notifications": cfg.Notifications,
+			"happ_proxy": cfg.HappProxy, "route_check": cfg.RouteCheck, "check_ipv6": cfg.CheckIPv6, "dns_check": cfg.DNSCheck, "notifications": cfg.Notifications,
 			"menubar": cfg.MenuBar, "update_check": cfg.UpdateCheck, "language": cfg.Language,
 		},
 		"autostart": app.AutostartEnabled(),
@@ -269,11 +276,11 @@ func reasonKey(r guard.Reason) string {
 
 func eventKind(k guard.EventKind) string {
 	switch k {
-	case guard.EvFrozen, guard.EvDNSLeak:
+	case guard.EvFrozen, guard.EvDNSLeak, guard.EvHappUnavailable:
 		return "warn"
 	case guard.EvBlocked, guard.EvKilledNew, guard.EvOffline:
 		return "bad"
-	case guard.EvResumed, guard.EvUnblocked, guard.EvAutoAllowed, guard.EvAllowedIP, guard.EvAllowedCountry, guard.EvTrusted, guard.EvOnline:
+	case guard.EvResumed, guard.EvUnblocked, guard.EvAutoAllowed, guard.EvAllowedIP, guard.EvAllowedCountry, guard.EvTrusted, guard.EvOnline, guard.EvHappReachable:
 		return "good"
 	}
 	return "info"
@@ -289,6 +296,22 @@ type action struct {
 	IPs       []string        `json:"ips"`
 	Countries []string        `json:"countries"`
 	Settings  json.RawMessage `json:"settings"`
+}
+
+func happProfile(w http.ResponseWriter, r *http.Request) {
+	var rules happ.DomainRules
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&rules); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	link, err := rules.ProfileLink()
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]string{"link": link})
 }
 
 func (s *Server) do(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +400,7 @@ func (s *Server) apply(a action) error {
 	case "report":
 		return app.OpenURL(app.ReportURL(s.Version))
 	case "open_url":
-		if a.Value == app.RepoURL || a.Value == app.UpstreamURL || strings.HasPrefix(a.Value, app.RepoURL+"/") {
+		if a.Value == app.RepoURL || strings.HasPrefix(a.Value, app.RepoURL+"/") {
 			return app.OpenURL(a.Value)
 		}
 		return errors.New("unknown link")
@@ -463,6 +486,16 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return err
 	}
+	happProxy, editHapp := m["happ_proxy"].(string)
+	if _, supplied := m["happ_proxy"]; supplied {
+		if !editHapp {
+			return errors.New("happ_proxy: expected a string")
+		}
+		happProxy = strings.TrimSpace(happProxy)
+		if _, err := config.ParseHappProxy(happProxy); err != nil {
+			return err
+		}
+	}
 	num := func(k string, min int) (int, bool) {
 		f, ok := m[k].(float64)
 		if !ok {
@@ -472,6 +505,9 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 	}
 	var err error
 	s.G.Update(now, func(c *config.Config) {
+		if editHapp {
+			c.HappProxy = happProxy
+		}
 		if n, ok := num("grace", 0); ok {
 			c.Grace = config.Duration(time.Duration(n) * time.Second)
 		}
@@ -486,7 +522,7 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 		}
 		for k, dst := range map[string]*bool{
 			"freeze_on_network_change": &c.FreezeOnNetworkChange, "block_when_offline": &c.BlockWhenOffline,
-			"check_ipv6": &c.CheckIPv6, "notifications": &c.Notifications, "update_check": &c.UpdateCheck,
+			"route_check": &c.RouteCheck, "check_ipv6": &c.CheckIPv6, "notifications": &c.Notifications, "update_check": &c.UpdateCheck,
 		} {
 			if v, ok := m[k].(bool); ok {
 				*dst = v

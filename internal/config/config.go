@@ -76,6 +76,7 @@ type Config struct {
 	MinAgree      int      `yaml:"min_agree"`
 	CheckIPv6     bool     `yaml:"check_ipv6"`
 	RouteCheck    bool     `yaml:"route_check"`
+	HappProxy     string   `yaml:"happ_proxy"`
 	DNSCheck      string   `yaml:"dns_check"`
 	IPv6Services  []string `yaml:"ipv6_services"`
 	MenuBar       string   `yaml:"menubar"`
@@ -162,6 +163,10 @@ func (c *Config) normalize() error {
 	}
 	if c.CheckInterval.D() < 3*time.Second {
 		c.CheckInterval = Duration(3 * time.Second)
+	}
+	c.HappProxy = strings.TrimSpace(c.HappProxy)
+	if _, err := ParseHappProxy(c.HappProxy); err != nil {
+		return err
 	}
 	if len(c.IPServices) == 0 {
 		c.IPServices = append([]string(nil), DefaultIPServices...)

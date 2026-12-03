@@ -27,6 +27,8 @@ const (
 	EvAllowedIP
 	EvAllowedCountry
 	EvDNSLeak // DNS resolver is elsewhere than the VPN (dns_check: warn)
+	EvHappReachable
+	EvHappUnavailable
 	EvTrusted // on a trusted network (or it was just added)
 )
 
@@ -56,6 +58,7 @@ type GroupState struct {
 }
 
 type Snapshot struct {
+	Happ            HappState
 	Status          Status // the worst of the groups
 	Reason          Reason
 	IP, Country     string
@@ -82,6 +85,7 @@ type Snapshot struct {
 func (g *Guard) snapshot(now time.Time) Snapshot {
 	s := Snapshot{
 		Status: OK,
+		Happ:   g.happ,
 		IP:     g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
 		DNS: g.dns, DNSCountry: g.dnsCC, NetID: g.netID,
 		Offline: g.offline, Checking: g.probing,
@@ -127,6 +131,7 @@ func (s Snapshot) Allowed() bool { return s.AllowedNow }
 // key changes whenever something visible in the menu changes (the grace countdown by the second).
 func (s Snapshot) key() string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%v|", s.Config.HappProxy, s.Happ)
 	fmt.Fprintf(&b, "%d|%d|%s|%s|%s|%s|%v|%s|%s|%s|%t|%d|%d|%v|%d|%v|", s.Status, s.Reason, s.IP, s.Country, s.IP6, s.Country6,
 		s.Others, s.DNS, s.DNSCountry, s.Network, s.Offline, int(s.GraceLeft.Seconds()), s.Frozen, s.PausedUntil.Unix(), len(s.Running), s.Routes)
 	for _, gr := range s.Groups {

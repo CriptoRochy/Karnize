@@ -203,7 +203,7 @@ func status(cfg *config.Config) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	geo := netwatch.NewGeo()
-	r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false, cfg.Need())
+	r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false)
 	if err != nil {
 		fmt.Println("IP:      -", "(offline)")
 	} else {
@@ -213,7 +213,7 @@ func status(cfg *config.Config) error {
 		}
 	}
 	if cfg.CheckIPv6 {
-		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true, 1); err == nil {
+		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true); err == nil {
 			fmt.Println("IPv6:   ", ui.IPWithCountry(r6.IP, geo.Country(ctx, r6.IP, 4*time.Second)))
 		}
 	}
@@ -253,7 +253,7 @@ func allow(cfg *config.Config, args []string) error {
 	case len(args) == 0:
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false, cfg.Need())
+		r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false)
 		if err != nil {
 			return errors.New("no internet - nothing to allow")
 		}
@@ -267,7 +267,7 @@ func allow(cfg *config.Config, args []string) error {
 				}
 			}
 		}
-		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true, 1); err == nil && cfg.CheckIPv6 {
+		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true); err == nil && cfg.CheckIPv6 {
 			cfg.Allow.AddIP(r6.IP)
 			what += ", " + r6.IP
 		}

@@ -177,6 +177,7 @@ func Render(c *Config) string {
 	fmt.Fprintf(&b, "%s\nmin_agree: %d\n\n", t.agree, c.MinAgree)
 	fmt.Fprintf(&b, "%s\ncheck_ipv6: %t\n\n", t.ipv6, c.CheckIPv6)
 	fmt.Fprintf(&b, "%s\nroute_check: %t\n\n", t.route, c.RouteCheck)
+	fmt.Fprintf(&b, "happ_proxy: %s\n\n", strconv.Quote(c.HappProxy))
 	fmt.Fprintf(&b, "%s\ndns_check: %s\n\n", t.dns, c.DNSCheck)
 	fmt.Fprintf(&b, "%s\nipv6_services:%s\n\n", t.services6, list(c.IPv6Services))
 	fmt.Fprintf(&b, "%s\nmenubar: %s\n\n", t.menubar, c.MenuBar)

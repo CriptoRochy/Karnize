@@ -49,7 +49,7 @@ type Tray struct {
 	hist                                    []*systray.MenuItem
 	mSettings, mLog, mAutostart             *systray.MenuItem
 	mBar, mBarIP, mBarCountry, mBarIcon     *systray.MenuItem
-	mAbout, mStudio, mQuit                  *systray.MenuItem
+	mAbout, mQuit                           *systray.MenuItem
 	mUpdate, mPanel, mTrust, mDNS, mReport  *systray.MenuItem
 	latest                                  update.Release
 	quitNow                                 chan struct{}
@@ -137,7 +137,6 @@ func (t *Tray) onReady() {
 	t.mBarIcon = t.mBar.AddSubMenuItemCheckbox(T("menubar.icon"), "", false)
 	systray.AddSeparator()
 	t.mAbout = systray.AddMenuItem(T("about", t.Version), "")
-	t.mStudio = systray.AddMenuItem(T("studio"), "")
 	systray.AddSeparator()
 	t.mQuit = systray.AddMenuItem(T("quit"), "")
 
@@ -211,8 +210,6 @@ func (t *Tray) loop() {
 			return
 		case <-t.mAbout.ClickedCh:
 			_ = app.OpenURL(app.RepoURL)
-		case <-t.mStudio.ClickedCh:
-			_ = app.OpenURL(app.UpstreamURL)
 		case <-t.mQuit.ClickedCh:
 			if t.OnQuit != nil {
 				t.OnQuit()

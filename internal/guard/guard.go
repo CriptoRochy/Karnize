@@ -143,6 +143,7 @@ type Guard struct {
 	dnsWarned    string
 	routes       map[string]Route
 	autoAllow    bool
+	happ         HappState
 
 	counters Counters
 	history  []Event
@@ -173,6 +174,9 @@ func (g *Guard) OnChange(f func(Snapshot, []Event)) {
 // setConfig applies a config and regroups the apps, keeping each group's state.
 // It returns apps it un-froze because their rule went away and their new group is fine.
 func (g *Guard) setConfig(c *config.Config) []procs.Proc {
+	if g.cfg == nil || c.HappProxy != g.cfg.HappProxy {
+		g.happ = HappState{}
+	}
 	g.cfg = c.Clone()
 	all := procs.Targets(g.cfg)
 	byKey := map[string][]procs.Target{}
@@ -358,12 +362,17 @@ func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 			g.emit(now, Event{Kind: EvOffline})
 		}
 		g.offline, g.ip, g.country, g.ip6, g.cc6, g.votes, g.others = true, "", "", "", "", 0, nil
-		g.dns, g.dnsCC, g.routes = "", "", nil
+		g.dns, g.dnsCC, g.routes = r.DNS, r.DNSCountry, r.Routes
+		g.ip6, g.cc6 = r.IP6, r.Country6
 		g.nextCheck = now.Add(FastCheck)
 		if g.paused(now) {
 			return
 		}
 		for _, gr := range g.groups {
+			if _, ok := g.routeVerdict(gr, g.allowFor(gr)); ok {
+				g.reevaluate(now, gr)
+				continue
+			}
 			switch {
 			case g.cfg.BlockWhenOffline && (gr.status == OK || gr.status == Starting):
 				g.toSuspect(now, gr, Offline)
@@ -436,31 +445,27 @@ func (g *Guard) routeIPs() []Route {
 }
 
 // routeVerdict judges a group by the address its services see. ok is false when it
-// can't: route checks are off, an app of the group has no route, or a route didn't
-// answer. Then the IP services decide, as before.
+// cannot establish a verdict. One observed disallowed route is sufficient to
+// reject the group. Allowing the group requires all of its routes to respond.
 func (g *Guard) routeVerdict(gr *group, a config.Allow) (r Reason, ok bool) {
 	if !g.cfg.RouteCheck || len(gr.tgts) == 0 {
 		return NoReason, false
 	}
-	var routes []Route
+	complete := true
 	for _, t := range gr.tgts {
 		if len(t.Routes) == 0 {
-			return NoReason, false
+			complete = false
 		}
 		for _, u := range t.Routes {
-			rt, ok := g.routes[u]
-			if !ok {
-				return NoReason, false
+			rt, observed := g.routes[u]
+			if !observed {
+				complete = false
+			} else if !a.Matches(rt.IP, rt.Country) {
+				return IPNotAllowed, true
 			}
-			routes = append(routes, rt)
 		}
 	}
-	for _, rt := range routes {
-		if !a.Matches(rt.IP, rt.Country) {
-			return IPNotAllowed, true
-		}
-	}
-	return NoReason, true
+	return NoReason, complete
 }
 
 // verdict says why the network is not trusted for a group, or NoReason if it is.
@@ -542,7 +547,7 @@ func (g *Guard) addrFor(gr *group) (ip, cc string) {
 	}
 	for _, t := range gr.tgts {
 		for _, u := range t.Routes {
-			if rt := g.routes[u]; !a.Matches(rt.IP, rt.Country) {
+			if rt, ok := g.routes[u]; ok && !a.Matches(rt.IP, rt.Country) {
 				return rt.IP, rt.Country
 			}
 			if ip == "" {

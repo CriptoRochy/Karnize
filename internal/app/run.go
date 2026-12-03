@@ -21,10 +21,16 @@ const (
 	httpTimeout = 4 * time.Second
 )
 
+type happObservation struct {
+	proxy string
+	ips   []string
+}
+
 // Runner owns the guard and feeds it time, IP checks and config edits.
 type Runner struct {
 	G             *guard.Guard
 	results       chan guard.ProbeResult
+	happResults   chan happObservation
 	geo           *netwatch.Geo
 	ctx           context.Context
 	modMu         sync.Mutex // save runs on the menu's goroutine too
@@ -34,7 +40,7 @@ type Runner struct {
 
 // firstRun says config.yaml was just created: the first IP seen becomes the allowed one.
 func NewRunner(ctx context.Context, cfg *config.Config, firstRun bool) *Runner {
-	r := &Runner{results: make(chan guard.ProbeResult, 4), geo: netwatch.NewGeo(), ctx: ctx}
+	r := &Runner{results: make(chan guard.ProbeResult, 4), happResults: make(chan happObservation), geo: netwatch.NewGeo(), ctx: ctx}
 	if st, err := os.Stat(ConfigPath()); err == nil {
 		r.cfgMod = st.ModTime()
 	}
@@ -59,7 +65,7 @@ func (r *Runner) probe(c *config.Config) {
 		go func() {
 			defer wg.Done()
 			var v4 netwatch.IPResult
-			v4, res.Err = netwatch.PublicIP(r.ctx, c.IPServices, httpTimeout, false, c.Need())
+			v4, res.Err = netwatch.PublicIP(r.ctx, c.IPServices, httpTimeout, false)
 			res.IP, res.Votes, res.Others = v4.IP, v4.Votes, v4.Others
 		}()
 		if c.CheckIPv6 {
@@ -67,7 +73,7 @@ func (r *Runner) probe(c *config.Config) {
 			go func() {
 				defer wg.Done()
 				// One answer is enough here: the point is to see whether IPv6 goes around the VPN.
-				v6, err6 = netwatch.PublicIP(r.ctx, c.IPv6Services, httpTimeout, true, 1)
+				v6, err6 = netwatch.PublicIP(r.ctx, c.IPv6Services, httpTimeout, true)
 			}()
 		}
 		if c.RouteCheck {
@@ -160,8 +166,47 @@ func (r *Runner) reloadIfEdited(now time.Time) {
 	r.G.SetConfig(now, c)
 }
 
+// watchHapp keeps checking the configured endpoint after Happ restarts.
+func (r *Runner) watchHapp() {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	var previous string
+	var next time.Time
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case now := <-ticker.C:
+			value := r.G.HappProxy()
+			if value == "" || value == previous && now.Before(next) {
+				previous = value
+				continue
+			}
+			previous, next = value, now.Add(10*time.Second)
+			proxy, err := config.ParseHappProxy(value)
+			if err != nil {
+				continue
+			}
+			result, err := netwatch.HappIP(r.ctx, proxy, httpTimeout)
+			if r.ctx.Err() != nil {
+				return
+			}
+			var ips []string
+			if err == nil {
+				ips = append([]string{result.IP}, result.Others...)
+			}
+			select {
+			case r.happResults <- happObservation{proxy: value, ips: ips}:
+			case <-r.ctx.Done():
+				return
+			}
+		}
+	}
+}
+
 // Run blocks until ctx is cancelled, then un-freezes everything.
 func (r *Runner) Run() {
+	go r.watchHapp()
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	cp := time.NewTicker(cfgPoll)
@@ -186,6 +231,8 @@ func (r *Runner) Run() {
 			last = now
 		case res := <-r.results:
 			r.G.HandleProbe(time.Now(), res)
+		case res := <-r.happResults:
+			r.G.HandleHappProbe(time.Now(), res.proxy, res.ips)
 		case now := <-cp.C:
 			r.reloadIfEdited(now)
 		}

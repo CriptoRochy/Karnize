@@ -6,7 +6,12 @@
 const L = {
   ru: {
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
-    history: "История", settings: "Настройки", about: "О программе",
+    happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
+    happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
+    happ_proxy: "Прокси Happ", happ_disabled: "Мониторинг выключен", happ_checking: "Ожидаю первую проверку",
+    happ_reachable: "Прокси отвечает", happ_unavailable: "Нет ответа через прокси",
+    happ_help: "Введите локальный адрес SOCKS5 или HTTP из Happ Desktop. Пустое поле выключает мониторинг.",
+    history: "События", routes: "Наблюдаемые маршруты", no_routes: "Ответов от сервисов пока нет", route_check: "Проверять маршруты до сервисов", credits: "Авторство", settings: "Настройки", about: "О программе",
     lead_overview: "Что сейчас с сетью и защищёнными приложениями",
     lead_apps: "Karnize замораживает выбранные программы, когда сеть или IP не те. У каждой могут быть свои правила.",
     lead_allow: "Где приложениям можно работать. Подходит хоть что-то одно - значит можно.",
@@ -14,7 +19,7 @@ const L = {
     lead_stats: "Сколько раз Karnize вмешивался за последние 14 дней",
     lead_history: "Последние события",
     lead_settings: "Изменения сохраняются сразу",
-    ip: "Внешний IP", ipv6: "IPv6", dns: "DNS", network: "Сеть", none: "нет", offline: "нет интернета", checking: "проверяю…",
+    ip: "Внешний IP", ipv6: "IPv6", dns: "DNS", network: "Сеть", none: "нет", offline: "IP-сервисы не ответили", checking: "проверяю…",
     ipv6_none: "IPv6 нет или он выключен", dns_ok: "та же страна, что у IP", dns_leak: "идёт мимо VPN",
     h_ok: "Защита включена", h_frozen: "Приложения заморожены", h_blocked: "Приложения закрыты", h_starting: "Проверяю IP…", close_in: "закрою через",
     no_apps: "Защищаемые приложения не запущены", dns_unknown: "не удалось определить",
@@ -31,8 +36,8 @@ const L = {
     s_saves: "раз VPN вернулся вовремя", s_freezes: "заморозок", s_blocks: "раз закрыл приложения", s_time: "в заморозке всего",
     legend_saves: "вернулся вовремя", legend_blocks: "закрыто", legend_other: "заморожено", trusted_list: "Доверенные сети", session: "С запуска Karnize",
     g_protect: "Защита", g_iface: "Интерфейс", g_system: "Система", g_files: "Файлы и помощь",
-    o_freeze: "Замораживать при смене сети", o_freeze_d: "Пока Karnize проверяет IP, обычно доля секунды",
-    o_offline: "Замораживать без интернета", o_offline_d: "Когда интернет пропал целиком",
+    o_freeze: "Замораживать при смене сети", o_freeze_d: "До завершения сетевой проверки",
+    o_offline: "Замораживать при отказе IP-проверки", o_offline_d: "Если IP-сервисы не ответили и маршрут не подтверждён",
     o_ipv6: "Проверять IPv6", o_ipv6_d: "Ловит VPN, которые заворачивают только IPv4",
     o_dns: "Утечка DNS", o_dns_d: "Запросы к сайтам идут мимо VPN", dns_warn: "Предупреждать", dns_block: "Замораживать", dns_off: "Не проверять",
     o_grace: "Ждать разрешённый IP", o_grace_d: "Потом приложения закрываются", o_close: "Ждать закрытия", o_close_d: "Потом закрыть принудительно",
@@ -42,12 +47,17 @@ const L = {
     o_autostart: "Запускать при входе в систему", o_update: "Проверять обновления", o_update_d: "Раз в сутки, ставятся только по клику",
     open_config: "Открыть config.yaml", open_log: "Открыть журнал", report: "Сообщить о проблеме", sec: "с",
     update_avail: "Доступна версия", update_btn: "Обновить", saved: "Сохранено", about_text: "Kill switch для приложений: замораживает выбранные программы, когда отваливается VPN или меняется IP. Открытый код, без телеметрии.",
-    made: "Основано на Kordon от Efimov Dev", github: "Karnize на GitHub", license: "Лицензия GPL-3.0", telegram: "Сообщить об ошибке",
+    github: "Karnize на GitHub", license: "Лицензия GPL-3.0", telegram: "Сообщить об ошибке",
     history_empty: "Пока ничего не случилось", paused_until: "Пауза до", paused_forever: "Пауза до перезапуска",
   },
   en: {
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
-    history: "History", settings: "Settings", about: "About",
+    happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
+    happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
+    happ_proxy: "Happ proxy", happ_disabled: "Monitoring is off", happ_checking: "Waiting for first check",
+    happ_reachable: "Proxy responding", happ_unavailable: "No response through proxy",
+    happ_help: "Enter the local SOCKS5 or HTTP address from Happ Desktop. Clear the field to turn monitoring off.",
+    history: "Events", routes: "Observed routes", no_routes: "No responses from service probes", route_check: "Check routes to services", credits: "Attribution", settings: "Settings", about: "About",
     lead_overview: "Your network and protected apps right now",
     lead_apps: "Karnize freezes the chosen apps when the network or IP isn't right. Each one can have its own rules.",
     lead_allow: "Where apps may run. Matching any one entry is enough.",
@@ -55,7 +65,7 @@ const L = {
     lead_stats: "How often Karnize stepped in over the last 14 days",
     lead_history: "Recent events",
     lead_settings: "Changes are saved right away",
-    ip: "Public IP", ipv6: "IPv6", dns: "DNS", network: "Network", none: "none", offline: "no internet", checking: "checking…",
+    ip: "Public IP", ipv6: "IPv6", dns: "DNS", network: "Network", none: "none", offline: "IP services did not respond", checking: "checking…",
     ipv6_none: "No IPv6, or it's off", dns_ok: "same country as the IP", dns_leak: "bypasses the VPN",
     h_ok: "Protection is on", h_frozen: "Apps are frozen", h_blocked: "Apps are closed", h_starting: "Checking IP…", close_in: "closing in",
     no_apps: "No protected apps are running", dns_unknown: "couldn't tell",
@@ -72,8 +82,8 @@ const L = {
     s_saves: "times the VPN came back in time", s_freezes: "freezes", s_blocks: "times apps were closed", s_time: "spent frozen",
     legend_saves: "back in time", legend_blocks: "closed", legend_other: "frozen", trusted_list: "Trusted networks", session: "Since Karnize started",
     g_protect: "Protection", g_iface: "Interface", g_system: "System", g_files: "Files and help",
-    o_freeze: "Freeze on network change", o_freeze_d: "While Karnize checks the IP, usually a split second",
-    o_offline: "Freeze when offline", o_offline_d: "When the internet is gone entirely",
+    o_freeze: "Freeze on network change", o_freeze_d: "Until the network checks finish",
+    o_offline: "Freeze when the IP check fails", o_offline_d: "When the internet is gone entirely",
     o_ipv6: "Check IPv6", o_ipv6_d: "Catches VPNs that tunnel IPv4 only",
     o_dns: "DNS leaks", o_dns_d: "Lookups bypass the VPN", dns_warn: "Warn", dns_block: "Freeze", dns_off: "Don't check",
     o_grace: "Wait for an allowed IP", o_grace_d: "Then the apps are closed", o_close: "Wait for apps to quit", o_close_d: "Then force them",
@@ -83,7 +93,7 @@ const L = {
     o_autostart: "Start at login", o_update: "Check for updates", o_update_d: "Once a day, installed only when you click",
     open_config: "Open config.yaml", open_log: "Open log", report: "Report a problem", sec: "s",
     update_avail: "Version available:", update_btn: "Update", saved: "Saved", about_text: "A kill switch for apps: freezes the apps you choose when the VPN drops or your IP changes. Open source, no telemetry.",
-    made: "Based on Kordon by Efimov Dev", github: "Karnize on GitHub", license: "GPL-3.0 license", telegram: "Report a bug",
+    github: "Karnize on GitHub", license: "GPL-3.0 license", telegram: "Report a bug",
     history_empty: "Nothing has happened yet", paused_until: "Paused until", paused_forever: "Paused until restart",
   },
 };
@@ -96,6 +106,7 @@ const ICONS = {
   stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
+  happ_routing: '<path d="M5 6h14m-7 0v12m-5-5 5 5 5-5"/>',
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   snow: '<path d="M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7"/>',
@@ -105,7 +116,7 @@ const ICONS = {
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const PAGES = ["overview", "apps", "allow", "networks", "stats", "history", "settings", "about"];
+const PAGES = ["overview", "apps", "allow", "happ_routing", "networks", "stats", "history", "settings", "about"];
 let S = null; // last state
 let page = (location.hash || "#overview").slice(1);
 let countries = [];
@@ -173,10 +184,21 @@ function heroSub() {
   if (!S.paused && (S.status === "frozen" || S.status === "blocked") && S.reasonText) {
     lines.push(esc(S.reasonText) + (S.status === "frozen" && S.reason !== "net" ? ` · ${t("close_in")} ${S.graceLeft} ${t("sec")}` : ""));
   }
-  const run = S.apps.filter((a) => a.running);
-  if (!run.length) lines.push(t("no_apps"));
-  else lines.push(run.map((a) => `${esc(a.name)} - ${a.status === "frozen" ? t("frozen") : a.status === "blocked" ? t("blocked") : t("ok")}`).join(" · "));
+  const protectedApps = S.apps.filter((a) => a.enabled && (a.running || a.status === "blocked"));
+  if (!protectedApps.length) lines.push(t("no_apps"));
+  else lines.push(protectedApps.map((a) => {
+    const status = a.status === "frozen" ? t("frozen") : a.status === "blocked" ? t("blocked") : t("ok");
+    return `${esc(a.name)} · ${status}${a.reason ? ` (${esc(a.reason)})` : ""}`;
+  }).join("<br>"));
   return lines.join("<br>");
+}
+
+function happTile() {
+  const ips = S.happ?.ips || [];
+  const status = !S.settings.happ_proxy ? "happ_disabled" : !S.happ?.checked ? "happ_checking"
+    : ips.length ? "happ_reachable" : "happ_unavailable";
+  return `<div class="card tile"><div class="k">${t("happ_proxy")}</div>
+    <div class="v">${t(status)}</div><div class="s selectable">${ips.map(esc).join(", ")}</div></div>`;
 }
 
 function overview() {
@@ -192,6 +214,9 @@ function overview() {
   const netTile = S.network
     ? `<div class="card tile"><div class="k">${t("network")}</div><div class="v">${esc(S.network)}</div><div class="s">${t("trusted_net")}</div></div>`
     : `<div class="card tile"><div class="k">${t("network")}</div><div class="v">${S.netId ? t("usual_net") : t("unknown_net")}</div>${S.netId ? `<div class="s selectable">${t("router")} ${esc(S.netId)}</div><div class="row"><button class="btn small" data-go="networks">${t("trust")}…</button></div>` : ""}</div>`;
+  const routes = S.routes?.length
+    ? S.routes.map((r) => `<span class="badge selectable">${esc(r.IP)} ${esc(r.Country)}</span>`).join(" ")
+    : t("no_routes");
   return `${upd}
   <div class="card hero ${S.status}">
     <div class="orb">${svg(icon)}</div>
@@ -203,9 +228,12 @@ function overview() {
     <div class="card tile ${S.reason === "v6" ? "warn" : ""}"><div class="k">${t("ipv6")}</div><div class="v selectable">${S.ip6 ? esc(S.ip6) : "-"}</div><div class="s">${S.ip6 ? country(S.country6) : t("ipv6_none")}</div></div>
     ${dnsTile}
     ${netTile}
+    ${happTile()}
   </div>
-  <h2>${t("stats")}</h2>
-  ${statsNumbers()}`;
+  <div class="overview-details">
+    <section><h2>${t("routes")}</h2><div class="card pad">${routes}</div></section>
+    <section><h2>${t("history")}</h2>${history(5)}</section>
+  </div>`;
 }
 
 function ruleEditor(app) {
@@ -232,9 +260,11 @@ function appRow(a) {
   const toggle = a.custom
     ? `<button class="btn small danger" data-op="remove_custom" data-app="${esc(a.id)}">${t("remove")}</button>`
     : `<label class="switch"><input type="checkbox" data-toggle="${esc(a.id)}" ${a.enabled ? "checked" : ""}><span></span></label>`;
-  const meta = a.custom ? esc((a.match || []).join(", ")) : (a.enabled ? st : "");
+  const reason = a.reason ? ` <span class="muted">${esc(a.reason)}</span>` : "";
+  const meta = a.enabled ? st + reason : "";
+  const match = a.custom ? esc((a.match || []).join(", ")) : "";
   return `<div class="item"><div class="avatar" style="${avatarStyle(a.name)}">${esc(a.name[0])}</div>
-    <div><div class="name">${esc(a.name)}</div><div class="meta">${meta}</div></div>
+    <div><div class="name">${esc(a.name)}</div><div class="meta">${match} ${meta}</div></div>
     <div class="end">${a.custom ? st : ""}${rules}${toggle}</div></div>
     ${openRule === a.id && a.enabled ? ruleEditor(a) : ""}`;
 }
@@ -310,13 +340,13 @@ function stats() {
     <h2>${t("session")}</h2><div class="card pad">${t("s_freezes")}: <b>${s.Freezes}</b> · ${t("legend_saves")}: <b>${s.Saves}</b> · ${t("legend_blocks")}: <b>${s.Blocks}</b> · ${t("s_time")}: <b>${fmtDur(s.FrozenSeconds)}</b></div>`;
 }
 
-function history() {
+function history(limit = S.history?.length) {
   if (!S.history || !S.history.length) return `<div class="card pad empty">${t("history_empty")}</div>`;
-  return `<div class="card list hist">${S.history.map((h) => `<div class="item"><span class="dot ${esc(h.kind)}"></span><span class="time">${esc(h.date)} ${esc(h.time)}</span><span class="selectable">${esc(h.text)}</span></div>`).join("")}</div>`;
+  return `<div class="card list hist">${S.history.slice(0, limit).map((h) => `<div class="item"><span class="dot ${esc(h.kind)}"></span><span class="time">${esc(h.date)} ${esc(h.time)}</span><span class="selectable">${esc(h.text)}</span></div>`).join("")}</div>`;
 }
 
 function toggleSet(key, title, desc, value) {
-  return `<div class="set"><div class="txt"><b>${title}</b>${desc ? `<span>${desc}</span>` : ""}</div><label class="switch"><input type="checkbox" data-set="${key}" ${value ? "checked" : ""}><span></span></label></div>`;
+  return `<div class="set"><div class="txt"><b>${title}</b>${desc ? `<span>${desc}</span>` : ""}</div><label class="switch"><input type="checkbox" aria-label="${esc(title)}" data-set="${key}" ${value ? "checked" : ""}><span></span></label></div>`;
 }
 function numSet(key, title, desc, value, unit = t("sec")) {
   return `<div class="set"><div class="txt"><b>${title}</b><span>${desc}</span></div><div class="field"><input type="number" min="0" data-num="${key}" value="${value}"> ${unit}</div></div>`;
@@ -330,12 +360,21 @@ function settings() {
   return `<h2>${t("g_protect")}</h2><div class="card">
     ${toggleSet("freeze_on_network_change", t("o_freeze"), t("o_freeze_d"), s.freeze_on_network_change)}
     ${toggleSet("block_when_offline", t("o_offline"), t("o_offline_d"), s.block_when_offline)}
+    ${toggleSet("route_check", t("route_check"), "", s.route_check)}
     ${toggleSet("check_ipv6", t("o_ipv6"), t("o_ipv6_d"), s.check_ipv6)}
     ${selSet("dns_check", t("o_dns"), t("o_dns_d"), s.dns_check, [["warn", t("dns_warn")], ["block", t("dns_block")], ["off", t("dns_off")]])}
     ${numSet("grace", t("o_grace"), t("o_grace_d"), s.grace)}
     ${numSet("close_timeout", t("o_close"), t("o_close_d"), s.close_timeout)}
     ${numSet("check_interval", t("o_interval"), t("o_interval_d"), s.check_interval)}
     ${numSet("min_agree", t("o_agree"), t("o_agree_d"), s.min_agree, "")}
+  </div>
+  <h2>${t("happ_proxy")}</h2>
+  <div class="card">
+    <div class="set">
+      <div class="txt"><label for="happProxy">${t("happ_proxy")}</label><span id="happHelp">${t("happ_help")}</span></div>
+      <input id="happProxy" aria-describedby="happHelp" type="text" spellcheck="false"
+        placeholder="socks5://127.0.0.1:10808" value="${esc(s.happ_proxy || "")}">
+    </div>
   </div>
   <h2>${t("g_iface")}</h2><div class="card">
     ${selSet("menubar", t("o_menubar"), "", s.menubar, [["ip", t("mb_ip")], ["country", t("mb_country")], ["icon", t("mb_icon")]])}
@@ -356,11 +395,58 @@ function settings() {
 function about() {
   return `<div class="card about"><img src="icon.png" alt=""><div class="big">Karnize ${esc(S.version)}</div>
     <p>${t("about_text")}</p>
-    <div class="links"><button class="btn" data-url="https://github.com/CriptoRochy/Karnize">${t("github")}</button><button class="btn" data-url="https://github.com/CriptoRochy/Karnize/issues">${t("telegram")}</button><button class="btn primary" data-url="https://github.com/ef1m03/kordon/tree/v1.2.2">${t("made")}</button></div>
-    <p style="font-size:12px">Karnize · ${t("license")} · © 2026 Efimov Dev (Kordon), CriptoRochy (Karnize)</p></div>`;
+    <div class="links"><button class="btn" data-url="https://github.com/CriptoRochy/Karnize">${t("github")}</button><button class="btn" data-url="https://github.com/CriptoRochy/Karnize/issues">${t("telegram")}</button><button class="btn primary" data-url="https://github.com/CriptoRochy/Karnize/blob/main/NOTICE">${t("credits")}</button></div>
+    <p style="font-size:12px">Karnize · ${t("license")}</p></div>`;
 }
 
-const RENDER = { overview, apps, allow, networks, stats, history, settings, about };
+const happDraft = { proxy: "", direct: "", block: "", link: "" };
+const happFields = [["proxy", "happ_via"], ["direct", "happ_direct"], ["block", "happ_block"]];
+
+function happ_routing() {
+  const editors = happFields.map(([key, title]) =>
+    `<label class="happ-field">${t(title)}<textarea data-happ-rule="${key}" rows="5" spellcheck="false">${esc(happDraft[key])}</textarea></label>`
+  ).join("");
+  return `<form id="happRules" class="card pad happ-profile">${editors}
+    <button class="btn primary" type="submit">${t("happ_generate")}</button>
+    <label class="happ-field" id="happOutput" ${happDraft.link ? "" : "hidden"}>${t("happ_link")}
+      <input id="happLink" type="text" readonly value="${esc(happDraft.link)}">
+    </label>
+  </form>`;
+}
+
+document.addEventListener("input", (event) => {
+  const key = event.target.dataset.happRule;
+  if (!key) return;
+  happDraft[key] = event.target.value;
+  happDraft.link = "";
+  document.getElementById("happOutput").hidden = true;
+});
+
+document.addEventListener("submit", async (event) => {
+  if (event.target.id !== "happRules") return;
+  event.preventDefault();
+  const body = JSON.stringify({ proxy: happDraft.proxy, direct: happDraft.direct, block: happDraft.block });
+  try {
+    const response = await fetch("/api/happ-profile", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    const data = await response.json();
+    if (!response.ok) return toast(data.error || response.statusText);
+    if (JSON.stringify({ proxy: happDraft.proxy, direct: happDraft.direct, block: happDraft.block }) !== body) return;
+    happDraft.link = data.link;
+    if (page === "happ_routing") {
+      const field = document.getElementById("happLink");
+      field.value = happDraft.link;
+      document.getElementById("happOutput").hidden = false;
+      field.focus();
+      field.select();
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+const RENDER = { overview, apps, allow, happ_routing, networks, stats, history, settings, about };
 
 function nav() {
   const bad = S.status === "frozen" || S.status === "blocked";
@@ -386,10 +472,10 @@ async function refresh(force = false) {
     if (!r.ok) return;
     const txt = await r.text();
     if (!force && txt === lastJSON) return;
+    const a = document.activeElement;
+    if (!force && a && a.closest("main") && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA")) return;
     lastJSON = txt;
     S = JSON.parse(txt);
-    const a = document.activeElement;
-    if (!force && a && a.closest("main") && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
     render();
   } catch (_) { /* Karnize restarting: try again on the next tick */ }
 }
@@ -453,6 +539,7 @@ document.addEventListener("change", async (e) => {
   if (el.dataset.toggle) return api("toggle_app", { app: el.dataset.toggle });
   if (el.id === "autostart") return api("autostart", { value: el.checked ? "on" : "off" });
   const set = (k, v) => api("settings", { settings: { [k]: v } }).then((ok) => ok && toast(t("saved")));
+  if (el.id === "happProxy") return set("happ_proxy", el.value);
   if (el.dataset.set) return set(el.dataset.set, el.checked);
   if (el.dataset.num) return set(el.dataset.num, +el.value);
   if (el.dataset.sel) return set(el.dataset.sel, el.value);
@@ -461,6 +548,7 @@ document.addEventListener("change", async (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   const el = e.target;
+  if (el.id === "happProxy") { el.blur(); return; }
   const btn = el.dataset.addc !== undefined ? document.querySelector(`[data-addcbtn="${CSS.escape(el.dataset.addc)}"]`)
     : el.dataset.addip !== undefined ? document.querySelector(`[data-addipbtn="${CSS.escape(el.dataset.addip)}"]`)
     : el.id === "netName" ? document.getElementById("trustBtn") : el.id === "cMatch" ? document.getElementById("cAdd") : null;
