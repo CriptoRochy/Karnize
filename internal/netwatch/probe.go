@@ -2,6 +2,7 @@ package netwatch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -52,9 +53,10 @@ func getText(ctx context.Context, c *http.Client, u string) (string, error) {
 
 // IPResult is what the IP services said.
 type IPResult struct {
-	IP     string   // the address most services agree on
-	Votes  int      // how many services returned it
-	Others []string // different addresses other services returned: a sign of a leak or a lying service
+	Responses int      // distinct service URLs that supplied a valid address
+	IP        string   // the address most services agree on
+	Votes     int      // how many services returned it
+	Others    []string // different addresses other services returned: a sign of a leak or a lying service
 }
 
 // Confirmed reports whether at least need services agree and none disagrees.
@@ -106,6 +108,7 @@ func publicIP(ctx context.Context, c *http.Client, services []string, accept fun
 func tally(votes map[string]int) (IPResult, error) {
 	var r IPResult
 	for ip, n := range votes {
+		r.Responses += n
 		if n > r.Votes || (n == r.Votes && ip < r.IP) {
 			r.IP, r.Votes = ip, n
 		}
@@ -149,9 +152,11 @@ func (g *Geo) Country(ctx context.Context, ip string, timeout time.Duration) str
 			continue
 		}
 		if strings.HasPrefix(t, "{") { // country.is answers {"ip":"..","country":"NL"}
-			if i := strings.Index(t, `"country":"`); i >= 0 && len(t) >= i+13 {
-				t = t[i+11 : i+13]
+			var result struct{ Country string }
+			if json.Unmarshal([]byte(t), &result) != nil {
+				continue
 			}
+			t = result.Country
 		}
 		if len(t) == 2 && isLetters(t) {
 			cc = strings.ToUpper(t)

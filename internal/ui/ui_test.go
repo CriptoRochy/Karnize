@@ -78,3 +78,19 @@ func TestICO(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTrayCountdownDoesNotRedrawMenu(t *testing.T) {
+	s := guard.Snapshot{Status: guard.Suspect, Reason: guard.IPNotAllowed, GraceLeft: 573 * time.Second}
+	var cache map[string]string
+	if !menuChanged(&cache, "status", trayStatus(s)) {
+		t.Fatal("initial title missing")
+	}
+	s.GraceLeft -= time.Second
+	if menuChanged(&cache, "status", trayStatus(s)) {
+		t.Fatal("countdown rewrote tray title")
+	}
+	s.Status = guard.Blocked
+	if !menuChanged(&cache, "status", trayStatus(s)) {
+		t.Fatal("state transition did not update title")
+	}
+}

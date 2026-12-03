@@ -33,10 +33,14 @@ type Tray struct {
 	UpdateCheck bool
 	Stats       *app.Stats
 
-	mu       sync.Mutex
-	lastIcon string
-	snap     guard.Snapshot
-	haveSnap bool
+	mu           sync.Mutex
+	lastIcon     string
+	lastTooltip  string
+	lastBarTitle string
+	titles       map[*systray.MenuItem]string
+	visibility   map[*systray.MenuItem]bool
+	snap         guard.Snapshot
+	haveSnap     bool
 
 	mStatus, mNow, mNow6, mOthers, mAllowed *systray.MenuItem
 	mAllowIP, mAllowCountry, mCheck         *systray.MenuItem
@@ -194,7 +198,9 @@ func (t *Tray) loop() {
 		case <-t.mAutostart.ClickedCh:
 			on := !app.AutostartEnabled()
 			if err := app.SetAutostart(on); err == nil {
+				t.mu.Lock()
 				setChecked(t.mAutostart, on)
+				t.mu.Unlock()
 			}
 		case <-t.mBarIP.ClickedCh:
 			setBar("ip")
@@ -292,7 +298,35 @@ func (t *Tray) installUpdate() bool {
 	return true
 }
 
+// menuChanged records the native value last applied to each item.
+func menuChanged[K comparable, V comparable](cache *map[K]V, key K, value V) bool {
+	if old, ok := (*cache)[key]; ok && old == value {
+		return false
+	}
+	if *cache == nil {
+		*cache = make(map[K]V)
+	}
+	(*cache)[key] = value
+	return true
+}
+
+func (t *Tray) title(it *systray.MenuItem, title string) {
+	if menuChanged(&t.titles, it, title) {
+		it.SetTitle(title)
+	}
+}
+
+func trayStatus(s guard.Snapshot) string {
+	if s.Status == guard.Suspect && !s.Paused() && s.Reason != guard.NetChanged {
+		return T("tray.frozen", reasonText(s.Reason))
+	}
+	return StatusLine(s)
+}
+
 func setChecked(it *systray.MenuItem, on bool) {
+	if it.Checked() == on {
+		return
+	}
 	if on {
 		it.Check()
 	} else {
@@ -300,7 +334,10 @@ func setChecked(it *systray.MenuItem, on bool) {
 	}
 }
 
-func showIf(it *systray.MenuItem, on bool) {
+func (t *Tray) showIf(it *systray.MenuItem, on bool) {
+	if !menuChanged(&t.visibility, it, on) {
+		return
+	}
 	if on {
 		it.Show()
 	} else {
@@ -324,53 +361,55 @@ func (t *Tray) render(s guard.Snapshot, evs []guard.Event) {
 	}
 
 	t.setIcon(s)
-	t.mStatus.SetTitle(dotFor(ToneOf(s)) + " " + StatusLine(s))
+	t.title(t.mStatus, dotFor(ToneOf(s))+" "+trayStatus(s))
 	switch {
 	case s.Offline:
-		t.mNow.SetTitle(T("now.offline"))
+		t.title(t.mNow, T("now.offline"))
 	case s.IP == "":
-		t.mNow.SetTitle(T("now.unknown"))
+		t.title(t.mNow, T("now.unknown"))
 	default:
-		t.mNow.SetTitle(T("now", IPWithCountry(s.IP, s.Country)))
+		t.title(t.mNow, T("now", IPWithCountry(s.IP, s.Country)))
 	}
-	showIf(t.mNow6, s.IP6 != "" && cfg.CheckIPv6)
-	t.mNow6.SetTitle(T("now6", IPWithCountry(s.IP6, s.Country6)))
-	showIf(t.mOthers, len(s.Others) > 0)
-	t.mOthers.SetTitle(T("others", strings.Join(s.Others, ", ")))
-	t.mAllowed.SetTitle(T("allowed.summary", allowedSummary(cfg.Allow)))
-	showIf(t.mDNS, s.DNSLeak)
-	t.mDNS.SetTitle(T("dns.leak", IPWithCountry(s.DNS, s.DNSCountry)))
-	showIf(t.mTrust, s.NetID != "" && s.Network == "" && !s.Paused())
+	t.showIf(t.mNow6, s.IP6 != "" && cfg.CheckIPv6)
+	t.title(t.mNow6, T("now6", IPWithCountry(s.IP6, s.Country6)))
+	t.showIf(t.mOthers, len(s.Others) > 0)
+	t.title(t.mOthers, T("others", strings.Join(s.Others, ", ")))
+
+	t.showIf(t.mDNS, s.DNSLeak)
+	t.title(t.mDNS, T("dns.leak", IPWithCountry(s.DNS, s.DNSCountry)))
+	t.showIf(t.mTrust, s.NetID != "" && s.Network == "" && !s.Paused())
 	if s.Network != "" {
-		t.mAllowed.SetTitle(T("trusted.on", s.Network))
+		t.title(t.mAllowed, T("trusted.on", s.Network))
+	} else {
+		t.title(t.mAllowed, T("allowed.summary", allowedSummary(cfg.Allow)))
 	}
 	if t.Stats != nil {
 		t.Stats.Record(s.Counters, time.Now())
 	}
 
 	allowed := s.Allowed()
-	showIf(t.mAllowIP, s.IP != "" && !allowed && !s.Paused() && (s.Reason == guard.IPNotAllowed || s.Reason == guard.IPv6Leak))
-	t.mAllowIP.SetTitle(T("allow.ip", s.IP))
-	showIf(t.mAllowCountry, s.Country != "" && !slices.Contains(cfg.Allow.Countries, s.Country) && !s.Paused())
-	t.mAllowCountry.SetTitle(T("allow.country", Country(s.Country)))
-	showIf(t.mPause, !s.Paused())
-	showIf(t.mUnpause, s.Paused())
+	t.showIf(t.mAllowIP, s.IP != "" && !allowed && !s.Paused() && (s.Reason == guard.IPNotAllowed || s.Reason == guard.IPv6Leak))
+	t.title(t.mAllowIP, T("allow.ip", s.IP))
+	t.showIf(t.mAllowCountry, s.Country != "" && !slices.Contains(cfg.Allow.Countries, s.Country) && !s.Paused())
+	t.title(t.mAllowCountry, T("allow.country", Country(s.Country)))
+	t.showIf(t.mPause, !s.Paused())
+	t.showIf(t.mUnpause, s.Paused())
 
 	running := procs.AppNames(s.Running)
 	if len(running) > 0 {
-		t.mApps.SetTitle(T("apps.running", strings.Join(running, ", ")))
+		t.title(t.mApps, T("apps.running", strings.Join(running, ", ")))
 	} else {
-		t.mApps.SetTitle(T("apps"))
+		t.title(t.mApps, T("apps"))
 	}
 	for id, it := range t.appItems {
 		setChecked(it, slices.Contains(cfg.Apps, id))
 	}
 	for i, it := range t.customs {
 		if i < len(cfg.CustomApps) {
-			it.SetTitle("✓ " + T("apps.custom", cfg.CustomApps[i].Name))
-			it.Show()
+			t.title(it, "✓ "+T("apps.custom", cfg.CustomApps[i].Name))
+			t.showIf(it, true)
 		} else {
-			it.Hide()
+			t.showIf(it, false)
 		}
 	}
 
@@ -378,10 +417,10 @@ func (t *Tray) render(s guard.Snapshot, evs []guard.Event) {
 		for i, it := range t.hist {
 			j := len(s.History) - 1 - i // newest first
 			if j >= 0 {
-				it.SetTitle(EventLine(s.History[j]))
-				it.Show()
+				t.title(it, EventLine(s.History[j]))
+				t.showIf(it, true)
 			} else {
-				it.Hide()
+				t.showIf(it, false)
 			}
 		}
 	}
@@ -396,10 +435,6 @@ func (t *Tray) render(s guard.Snapshot, evs []guard.Event) {
 		Status: statusName(s.Status), Line: StatusLine(s), IP: s.IP, Country: s.Country,
 		Allowed: allowed, Apps: running, Frozen: s.Frozen, Paused: s.Paused(),
 	})
-}
-
-func statusName(st guard.Status) string {
-	return [...]string{"starting", "ok", "frozen", "blocked"}[st]
 }
 
 func dotFor(t Tone) string {
@@ -458,7 +493,10 @@ func (t *Tray) setIcon(s guard.Snapshot) {
 		if key != t.lastIcon {
 			systray.SetIcon(Dot(tone))
 		}
-		systray.SetTitle(barText(s))
+		if title := barText(s); title != t.lastBarTitle {
+			systray.SetTitle(title)
+			t.lastBarTitle = title
+		}
 	} else if key != t.lastIcon {
 		if runtime.GOOS == "windows" {
 			systray.SetIcon(ICO(Badge(tone, cc, 16), Badge(tone, cc, 32), Badge(tone, cc, 48)))
@@ -479,7 +517,10 @@ func (t *Tray) setIcon(s guard.Snapshot) {
 			tip += "\n" + IPWithCountry(s.IP, s.Country)
 		}
 	}
-	systray.SetTooltip(tip)
+	if tip != t.lastTooltip {
+		systray.SetTooltip(tip)
+		t.lastTooltip = tip
+	}
 }
 
 // HeadlessRender logs and notifies without a tray icon (karnize headless).

@@ -17,8 +17,6 @@
 package guard
 
 import (
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,7 +35,7 @@ const (
 
 // worse orders statuses for the overall state shown in the menu.
 func worse(a, b Status) bool {
-	rank := map[Status]int{OK: 0, Starting: 1, Suspect: 2, Blocked: 3}
+	rank := [...]int{Starting: 1, OK: 0, Suspect: 2, Blocked: 3}
 	return rank[a] > rank[b]
 }
 
@@ -66,6 +64,8 @@ const Forever = time.Duration(1<<63 - 1)
 
 type ProbeResult struct {
 	IP, Country     string
+	Responses       int
+	OtherCountries  map[string]string
 	Votes           int      // how many IP services agreed on IP
 	Others          []string // other addresses some services reported
 	IP6, Country6   string   // public IPv6, empty if there is none
@@ -125,25 +125,26 @@ type Guard struct {
 	cfg    *config.Config
 	groups []*group
 
-	ip, country  string
-	ip6, cc6     string
-	votes        int
-	others       []string
-	dns, dnsCC   string
-	netID        string
-	offline      bool
-	known        bool // at least one check finished
-	lastFP       string
-	nextCheck    time.Time
-	probing      bool
-	probeStarted time.Time
-	pausedUntil  time.Time
-	recovered    bool
-	lastStep     time.Time
-	dnsWarned    string
-	routes       map[string]Route
-	autoAllow    bool
-	happ         HappState
+	ip, country    string
+	ip6, cc6       string
+	votes          int
+	responses      int
+	otherCountries map[string]string
+	others         []string
+	dns, dnsCC     string
+	netID          string
+	offline        bool
+	lastFP         string
+	nextCheck      time.Time
+	probing        bool
+	probeStarted   time.Time
+	pausedUntil    time.Time
+	recovered      bool
+	lastStep       time.Time
+	dnsWarned      string
+	routes         map[string]Route
+	autoAllow      bool
+	happ           HappState
 
 	counters Counters
 	history  []Event
@@ -239,16 +240,6 @@ func (g *Guard) allowFor(gr *group) config.Allow {
 	return g.cfg.AppRules[gr.key]
 }
 
-func (g *Guard) trusted() bool {
-	_, ok := g.cfg.Trusted(g.netID)
-	return ok
-}
-
-// dnsLeak: the resolver is in another country than the VPN exit, and that country isn't allowed either.
-func (g *Guard) dnsLeak(a config.Allow) bool {
-	return g.dnsCC != "" && g.country != "" && g.dnsCC != g.country && !slices.Contains(a.Countries, g.dnsCC)
-}
-
 func (g *Guard) emit(now time.Time, e Event) {
 	e.At = now
 	switch e.Kind {
@@ -342,568 +333,8 @@ func (g *Guard) Step(now time.Time) {
 	g.publish(now)
 }
 
-// HandleProbe takes the result of an IP check started by StartProbe.
-func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	g.probing = false
-	g.known = true
-
-	if r.NetID != g.netID {
-		g.netID = r.NetID
-		if n, ok := g.cfg.Trusted(r.NetID); ok {
-			g.emit(now, Event{Kind: EvTrusted, Network: n.Name})
-		}
-	}
-
-	if r.Err != nil {
-		if !g.offline {
-			g.emit(now, Event{Kind: EvOffline})
-		}
-		g.offline, g.ip, g.country, g.ip6, g.cc6, g.votes, g.others = true, "", "", "", "", 0, nil
-		g.dns, g.dnsCC, g.routes = r.DNS, r.DNSCountry, r.Routes
-		g.ip6, g.cc6 = r.IP6, r.Country6
-		g.nextCheck = now.Add(FastCheck)
-		if g.paused(now) {
-			return
-		}
-		for _, gr := range g.groups {
-			if _, ok := g.routeVerdict(gr, g.allowFor(gr)); ok {
-				g.reevaluate(now, gr)
-				continue
-			}
-			switch {
-			case g.cfg.BlockWhenOffline && (gr.status == OK || gr.status == Starting):
-				g.toSuspect(now, gr, Offline)
-			case gr.status == Suspect:
-				gr.reason = Offline
-			case !g.cfg.BlockWhenOffline && gr.status == Starting:
-				gr.status = OK
-			}
-		}
-		return
-	}
-
-	if g.offline {
-		g.emit(now, Event{Kind: EvOnline, IP: r.IP, Country: r.Country})
-	} else if g.ip != "" && r.IP != g.ip {
-		g.emit(now, Event{Kind: EvIPChanged, IP: r.IP, Country: r.Country})
-	}
-	g.offline, g.ip, g.country = false, r.IP, r.Country
-	g.ip6, g.cc6, g.votes, g.others = r.IP6, r.Country6, r.Votes, r.Others
-	g.dns, g.dnsCC = r.DNS, r.DNSCountry
-	g.routes = r.Routes
-
-	if g.autoAllow {
-		g.autoAllow = false
-		if g.cfg.Allow.IsEmpty() {
-			// First run: whatever network the user installed Karnize on is the right one.
-			// With split routing the IP services may see the direct address: what the
-			// protected services see is the VPN, so that is what gets allowed.
-			ip, cc := r.IP, r.Country
-			if rips := g.routeIPs(); len(rips) > 0 {
-				for _, rt := range rips {
-					g.cfg.Allow.AddIP(rt.IP)
-				}
-				ip, cc = rips[0].IP, rips[0].Country
-			} else {
-				g.cfg.Allow.AddIP(r.IP)
-			}
-			if r.IP6 != "" {
-				g.cfg.Allow.AddIP(r.IP6)
-			}
-			g.save()
-			g.emit(now, Event{Kind: EvAutoAllowed, IP: ip, Country: cc, Notify: true})
-		}
-	}
-
-	if g.cfg.DNSCheck == "warn" && !g.trusted() && g.dnsLeak(g.cfg.Allow) {
-		if k := g.netID + "|" + g.dnsCC; k != g.dnsWarned {
-			g.dnsWarned = k
-			g.emit(now, Event{Kind: EvDNSLeak, IP: g.dns, Country: g.dnsCC, Notify: true})
-		}
-	}
-	g.reevaluateAll(now)
-}
-
-// routeIPs lists the distinct routes the protected services reported, in target order.
-func (g *Guard) routeIPs() []Route {
-	var out []Route
-	seen := map[string]bool{}
-	for _, gr := range g.groups {
-		for _, t := range gr.tgts {
-			for _, u := range t.Routes {
-				if rt, ok := g.routes[u]; ok && !seen[rt.IP] {
-					seen[rt.IP] = true
-					out = append(out, rt)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// routeVerdict judges a group by the address its services see. ok is false when it
-// cannot establish a verdict. One observed disallowed route is sufficient to
-// reject the group. Allowing the group requires all of its routes to respond.
-func (g *Guard) routeVerdict(gr *group, a config.Allow) (r Reason, ok bool) {
-	if !g.cfg.RouteCheck || len(gr.tgts) == 0 {
-		return NoReason, false
-	}
-	complete := true
-	for _, t := range gr.tgts {
-		if len(t.Routes) == 0 {
-			complete = false
-		}
-		for _, u := range t.Routes {
-			rt, observed := g.routes[u]
-			if !observed {
-				complete = false
-			} else if !a.Matches(rt.IP, rt.Country) {
-				return IPNotAllowed, true
-			}
-		}
-	}
-	return NoReason, complete
-}
-
-// verdict says why the network is not trusted for a group, or NoReason if it is.
-func (g *Guard) verdict(gr *group) Reason {
-	if g.trusted() {
-		return NoReason
-	}
-	a := g.allowFor(gr)
-	if why, ok := g.routeVerdict(gr, a); ok {
-		if why != NoReason {
-			return why
-		}
-		// The services themselves see an allowed address: the IP services may
-		// disagree among themselves (split routing), that's not this group's traffic.
-	} else {
-		if !a.Matches(g.ip, g.country) {
-			return IPNotAllowed
-		}
-		if g.votes < g.cfg.Need() || len(g.others) > 0 {
-			return Unconfirmed
-		}
-	}
-	if g.cfg.CheckIPv6 && g.ip6 != "" && !a.Matches(g.ip6, g.cc6) {
-		return IPv6Leak
-	}
-	if g.cfg.DNSCheck == "block" && g.dnsLeak(a) {
-		return DNSLeak
-	}
-	return NoReason
-}
-
-func (g *Guard) reevaluateAll(now time.Time) {
-	if g.offline || g.ip == "" {
-		return
-	}
-	allOK := true
-	for _, gr := range g.groups {
-		g.reevaluate(now, gr)
-		if gr.status != OK {
-			allOK = false
-		}
-	}
-	if allOK {
-		g.nextCheck = now.Add(g.cfg.CheckInterval.D())
-	} else {
-		g.nextCheck = now.Add(FastCheck)
-	}
-}
-
-func (g *Guard) reevaluate(now time.Time, gr *group) {
-	if g.paused(now) {
-		gr.status, gr.reason = OK, NoReason
-		return
-	}
-	why := g.verdict(gr)
-	if why == NoReason {
-		g.toOK(now, gr)
-		return
-	}
-	switch gr.status {
-	case OK, Starting:
-		g.toSuspect(now, gr, why)
-	case Suspect:
-		if gr.reason != why {
-			gr.reason = why
-			g.announceFrozen(now, gr)
-		}
-	case Blocked:
-		gr.reason = why
-	}
-}
-
-// addrFor is the address to tell about for a group: what its services see when the
-// route decides (the one that isn't allowed, if any), else what the IP services see.
-func (g *Guard) addrFor(gr *group) (ip, cc string) {
-	a := g.allowFor(gr)
-	if _, ok := g.routeVerdict(gr, a); !ok {
-		return g.ip, g.country
-	}
-	for _, t := range gr.tgts {
-		for _, u := range t.Routes {
-			if rt, ok := g.routes[u]; ok && !a.Matches(rt.IP, rt.Country) {
-				return rt.IP, rt.Country
-			}
-			if ip == "" {
-				ip, cc = g.routes[u].IP, g.routes[u].Country
-			}
-		}
-	}
-	return ip, cc
-}
-
-func (g *Guard) event(gr *group, kind EventKind, apps []string, notify bool) Event {
-	ip, cc := g.addrFor(gr)
-	return Event{Kind: kind, Reason: gr.reason, IP: ip, Country: cc, IP6: g.ip6, Country6: g.cc6,
-		Others: g.others, DNS: g.dns, DNSCountry: g.dnsCC, Apps: apps, Dur: g.cfg.Grace.D(), Notify: notify}
-}
-
-func (g *Guard) toOK(now time.Time, gr *group) {
-	switch gr.status {
-	case Suspect:
-		if len(gr.frozen) > 0 && gr.reason != NetChanged {
-			g.emit(now, g.event(gr, EvResumed, procs.AppNames(mapValues(gr.frozen)), true))
-		}
-	case Blocked:
-		g.emit(now, g.event(gr, EvUnblocked, gr.names(), true))
-	}
-	gr.status, gr.reason = OK, NoReason
-	g.resume(gr)
-	gr.closing = map[int]time.Time{}
-}
-
-func (g *Guard) toSuspect(now time.Time, gr *group, r Reason) {
-	gr.status, gr.reason, gr.since = Suspect, r, now
-	g.nextCheck = now
-	g.enforce(now) // freeze right now, not on the next tick
-	g.announceFrozen(now, gr)
-}
-
-// announceFrozen tells about the freeze unless it's a routine network-change check.
-func (g *Guard) announceFrozen(now time.Time, gr *group) {
-	if gr.reason == NetChanged {
-		return
-	}
-	g.emit(now, g.event(gr, EvFrozen, procs.AppNames(mapValues(gr.frozen)), len(gr.frozen) > 0))
-}
-
-func (g *Guard) toBlocked(now time.Time, gr *group) {
-	gr.status, gr.since, gr.notifiedKO = Blocked, now, false
-	apps := procs.AppNames(mapValues(gr.frozen))
-	for pid, p := range gr.frozen {
-		_ = g.d.Procs.Close(p)
-		gr.closing[pid] = now
-	}
-	gr.frozen = map[int]procs.Proc{}
-	g.emit(now, g.event(gr, EvBlocked, apps, len(apps) > 0))
-}
-
-func (g *Guard) resume(gr *group) {
-	for _, p := range gr.frozen {
-		_ = g.d.Procs.Resume(p)
-	}
-	gr.frozen = map[int]procs.Proc{}
-}
-
-func (g *Guard) resumeAll() {
-	for _, gr := range g.groups {
-		g.resume(gr)
-	}
-}
-
-// anyAlarm: apps are frozen because something is wrong (not the short freeze at start).
-func (g *Guard) anyAlarm() bool {
-	for _, gr := range g.groups {
-		if gr.status == Suspect && gr.reason != NetChanged && len(gr.frozen) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func (g *Guard) ownerOf(p procs.Proc) *group {
-	for _, gr := range g.groups {
-		if len(procs.Filter([]procs.Proc{p}, gr.tgts, g.d.Self)) > 0 {
-			return gr
-		}
-	}
-	return nil
-}
-
-// releaseUntargeted resumes frozen processes that no group claims any more.
-func (g *Guard) releaseUntargeted() {
-	for _, gr := range g.groups {
-		for pid, p := range gr.frozen {
-			if len(procs.Filter([]procs.Proc{p}, gr.tgts, g.d.Self)) == 0 {
-				_ = g.d.Procs.Resume(p)
-				delete(gr.frozen, pid)
-			}
-		}
-	}
-}
-
-func (g *Guard) enforce(now time.Time) {
-	all, err := g.d.Procs.List()
-	if err != nil {
-		return
-	}
-	var tgts []procs.Target
-	groupOf := map[string]*group{}
-	for _, gr := range g.groups {
-		tgts = append(tgts, gr.tgts...)
-		for _, t := range gr.tgts {
-			groupOf[t.ID] = gr
-		}
-	}
-	// One pass over all targets, so a process (or a child) belongs to exactly one group.
-	list := procs.Filter(all, tgts, g.d.Self)
-	for _, gr := range g.groups {
-		gr.running = nil
-	}
-	for _, p := range list {
-		if gr := groupOf[p.AppID]; gr != nil {
-			gr.running = append(gr.running, p)
-		}
-	}
-
-	if !g.recovered {
-		// If Karnize crashed while apps were frozen, they would stay frozen forever.
-		g.recovered = true
-		for _, p := range list {
-			_ = g.d.Procs.Resume(p)
-		}
-	}
-
-	for _, gr := range g.groups {
-		g.enforceGroup(now, gr)
-	}
-}
-
-func (g *Guard) enforceGroup(now time.Time, gr *group) {
-	if g.paused(now) || gr.status == OK {
-		g.resume(gr)
-		return
-	}
-	alive := map[int]bool{}
-	var started []procs.Proc
-	for _, p := range gr.running {
-		alive[p.PID] = true
-		switch gr.status {
-		case Starting, Suspect:
-			if _, ok := gr.frozen[p.PID]; !ok {
-				if g.d.Procs.Freeze(p) == nil {
-					gr.frozen[p.PID] = p
-				}
-			}
-		case Blocked:
-			if t, ok := gr.closing[p.PID]; ok {
-				if now.Sub(t) >= g.cfg.CloseTimeout.D() {
-					_ = g.d.Procs.Kill(p)
-				}
-				continue
-			}
-			// Started while blocked: nothing to save yet, so no polite close.
-			_ = g.d.Procs.Kill(p)
-			gr.closing[p.PID] = now
-			started = append(started, p)
-		}
-	}
-	for pid := range gr.frozen {
-		if !alive[pid] {
-			delete(gr.frozen, pid)
-		}
-	}
-	for pid := range gr.closing {
-		if !alive[pid] {
-			delete(gr.closing, pid)
-		}
-	}
-	if len(started) > 0 {
-		g.emit(now, g.event(gr, EvKilledNew, procs.AppNames(started), !gr.notifiedKO))
-		gr.notifiedKO = true
-	}
-}
-
 func (g *Guard) save() {
 	if g.d.SaveConfig != nil {
 		_ = g.d.SaveConfig(g.cfg.Clone())
 	}
-}
-
-// ---- actions from the menu, the panel and the CLI ----
-
-// apply swaps in an edited config and re-checks everything against it.
-func (g *Guard) apply(now time.Time, c *config.Config, save bool) {
-	if resumed := g.setConfig(c); len(resumed) > 0 {
-		g.emit(now, Event{Kind: EvResumed, IP: g.ip, Country: g.country, Apps: procs.AppNames(resumed), Notify: true})
-	}
-	g.releaseUntargeted()
-	if save {
-		g.save()
-	}
-	g.reevaluateAll(now)
-	g.enforce(now)
-}
-
-// SetConfig applies an edited config.yaml.
-func (g *Guard) SetConfig(now time.Time, c *config.Config) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	g.apply(now, c, false)
-}
-
-// Update changes the config from the menu or the panel and saves it.
-func (g *Guard) Update(now time.Time, fn func(*config.Config)) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	c := g.cfg.Clone()
-	fn(c)
-	g.apply(now, c, true)
-}
-
-func (g *Guard) AllowCurrentIP(now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	if g.ip == "" {
-		return false
-	}
-	c := g.cfg.Clone()
-	added := c.Allow.AddIP(g.ip)
-	if g.ip6 != "" && c.Allow.AddIP(g.ip6) {
-		added = true
-	}
-	// With split routing the protected services see another address: allow it too.
-	for _, rt := range g.routeIPs() {
-		if c.Allow.AddIP(rt.IP) {
-			added = true
-		}
-	}
-	if !added {
-		return false
-	}
-	g.emit(now, Event{Kind: EvAllowedIP, IP: g.ip, Country: g.country})
-	g.apply(now, c, true)
-	return true
-}
-
-func (g *Guard) AllowCurrentCountry(now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	if g.country == "" {
-		return false
-	}
-	c := g.cfg.Clone()
-	added := c.Allow.AddCountry(g.country)
-	if g.ip6 != "" && c.Allow.AddCountry(g.cc6) {
-		added = true
-	}
-	for _, rt := range g.routeIPs() {
-		if rt.Country != "" && c.Allow.AddCountry(rt.Country) {
-			added = true
-		}
-	}
-	if !added {
-		return false
-	}
-	g.emit(now, Event{Kind: EvAllowedCountry, IP: g.ip, Country: g.country})
-	g.apply(now, c, true)
-	return true
-}
-
-// TrustCurrentNetwork marks the local network Karnize is on as trusted.
-func (g *Guard) TrustCurrentNetwork(now time.Time, name string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	if g.netID == "" || g.trusted() {
-		return false
-	}
-	if name = strings.TrimSpace(name); name == "" {
-		name = g.netID
-	}
-	c := g.cfg.Clone()
-	c.TrustedNetworks = append(c.TrustedNetworks, config.TrustedNetwork{Name: name, ID: g.netID})
-	g.emit(now, Event{Kind: EvTrusted, Network: name})
-	g.apply(now, c, true)
-	return true
-}
-
-// ToggleApp turns a built-in preset on or off.
-func (g *Guard) ToggleApp(now time.Time, id string) {
-	g.Update(now, func(c *config.Config) {
-		if i := slices.Index(c.Apps, id); i >= 0 {
-			c.Apps = slices.Delete(c.Apps, i, i+1)
-		} else {
-			c.Apps = append(c.Apps, id)
-		}
-	})
-}
-
-// Pause stops protecting for d (Forever = until restart).
-func (g *Guard) Pause(now time.Time, d time.Duration) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	if d == Forever {
-		g.pausedUntil = now.AddDate(100, 0, 0)
-	} else {
-		g.pausedUntil = now.Add(d)
-	}
-	for _, gr := range g.groups {
-		gr.status, gr.reason = OK, NoReason
-		g.resume(gr)
-		gr.closing = map[int]time.Time{}
-	}
-	g.emit(now, Event{Kind: EvPaused, Dur: d})
-}
-
-func (g *Guard) Unpause(now time.Time) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.publish(now)
-	if g.pausedUntil.IsZero() {
-		return
-	}
-	g.pausedUntil = time.Time{}
-	g.emit(now, Event{Kind: EvUnpaused})
-	g.nextCheck = now
-	g.reevaluateAll(now)
-}
-
-// CheckNow re-checks the IP on the next step.
-func (g *Guard) CheckNow(now time.Time) {
-	g.mu.Lock()
-	g.nextCheck = now
-	g.mu.Unlock()
-}
-
-// Shutdown un-freezes everything; called on exit.
-func (g *Guard) Shutdown() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.resumeAll()
-}
-
-func (g *Guard) Snapshot(now time.Time) Snapshot {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.snapshot(now)
-}
-
-func mapValues(m map[int]procs.Proc) []procs.Proc {
-	out := make([]procs.Proc, 0, len(m))
-	for _, p := range m {
-		out = append(out, p)
-	}
-	return out
 }

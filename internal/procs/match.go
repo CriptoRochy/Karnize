@@ -192,6 +192,18 @@ func RouteURLs(ts []Target) []string {
 	return out
 }
 
+// MatchTarget checks whether a process itself matches a configured target.
+func MatchTarget(p Proc, targets []Target, self int) (Target, bool) {
+	if p.PID > 1 && p.PID != self {
+		for _, target := range targets {
+			if target.Rule.Match(p) {
+				return target, true
+			}
+		}
+	}
+	return Target{}, false
+}
+
 // Filter keeps the processes that belong to one of the targets and labels them.
 // Children count too, whatever their name: Claude Code runs MCP servers, curl,
 // git and shells, and those reach the network just as well as the app itself.
@@ -207,15 +219,9 @@ func Filter(all []Proc, ts []Target, self int) []Proc {
 	app := map[int]Target{}
 	var queue []int
 	for _, p := range all {
-		if p.PID == self || p.PID <= 1 {
-			continue
-		}
-		for _, t := range ts {
-			if t.Rule.Match(p) {
-				app[p.PID] = t
-				queue = append(queue, p.PID)
-				break
-			}
+		if target, ok := MatchTarget(p, ts, self); ok {
+			app[p.PID] = target
+			queue = append(queue, p.PID)
 		}
 	}
 	for len(queue) > 0 {

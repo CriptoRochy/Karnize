@@ -18,6 +18,7 @@ var Lang = "ru"
 
 var msgs = map[string]map[string]string{
 	"ru": {
+		"tray.frozen":         "Заморожено: %s",
 		"starting":            "Проверяю IP…",
 		"ok":                  "Защита включена",
 		"netchanged":          "Сеть изменилась, проверяю IP…",
@@ -118,17 +119,17 @@ var msgs = map[string]map[string]string{
 		"panel.quit":          "Закрыть панель",
 		"trust":               "Доверять этой сети (без проверки IP)",
 		"trusted.on":          "Доверенная сеть: %s",
-		"dns.leak":            "⚠ DNS идёт мимо VPN: %s",
+		"dns.leak":            "⚠ Страна DNS отличается от страны IP: %s",
 		"report":              "Сообщить о проблеме…",
-		"frozen.dns":          "DNS мимо VPN: заморожено, закрою через %s",
-		"blocked.dns":         "Заблокировано: DNS идёт мимо VPN",
-		"reason.dns":          "DNS мимо VPN",
-		"ev.dnsleak":          "DNS идёт мимо VPN: %s",
-		"ev.dnsleak.t":        "DNS идёт мимо VPN",
-		"ev.dnsleak.b":        "Запросы к сайтам уходят через %s, а не через VPN. Сайты, которые вы открываете, видны провайдеру. Включите DNS в настройках VPN.",
+		"frozen.dns":          "Страна DNS отличается от страны IP: заморожено, закрою через %s",
+		"blocked.dns":         "Заблокировано: Страна DNS отличается от страны IP",
+		"reason.dns":          "Страна DNS отличается от страны IP",
+		"ev.dnsleak":          "Страна DNS отличается от страны IP: %s",
+		"ev.dnsleak.t":        "Страна DNS отличается от страны IP",
+		"ev.dnsleak.b":        "Обнаружен DNS-сервер %s. Проверьте настройки DNS в Happ.",
 		"ev.trusted":          "Доверенная сеть: %s",
-		"ev.frozen.dns.b":     "IP через VPN, но DNS идёт через %s. Если не исправится за %s, закрою.",
-		"ev.blocked.dns.b":    "DNS идёт через %s мимо VPN. Включите DNS в настройках VPN.",
+		"ev.frozen.dns.b":     "DNS-сервер %s вне разрешённых стран. До закрытия приложений %s.",
+		"ev.blocked.dns.b":    "Страна DNS-сервера %s не разрешена настройками защиты.",
 		"panel.err.custom":    "Нужны название и хотя бы одно правило поиска",
 		"panel.err.trust":     "Не удалось узнать эту сеть: Karnize не видит роутер (например, при подключении только через VPN)",
 		"panel.err.country":   "Нужен двухбуквенный код страны",
@@ -144,6 +145,7 @@ var msgs = map[string]map[string]string{
 		"already.b":           "Значок в строке меню (на Windows - у часов, может прятаться под стрелкой ^).",
 	},
 	"en": {
+		"tray.frozen":         "Frozen: %s",
 		"starting":            "Checking IP…",
 		"ok":                  "Protection is on",
 		"netchanged":          "Network changed, checking IP…",
@@ -244,17 +246,17 @@ var msgs = map[string]map[string]string{
 		"panel.quit":          "Quit Panel",
 		"trust":               "Trust this network (no IP check)",
 		"trusted.on":          "Trusted network: %s",
-		"dns.leak":            "⚠ DNS bypasses the VPN: %s",
+		"dns.leak":            "⚠ DNS and exit IP countries differ: %s",
 		"report":              "Report a problem…",
-		"frozen.dns":          "DNS bypasses the VPN: frozen, closing in %s",
-		"blocked.dns":         "Blocked: DNS bypasses the VPN",
-		"reason.dns":          "DNS bypasses the VPN",
-		"ev.dnsleak":          "DNS bypasses the VPN: %s",
-		"ev.dnsleak.t":        "DNS bypasses the VPN",
-		"ev.dnsleak.b":        "Lookups go through %s instead of the VPN, so your ISP sees which sites you open. Turn on DNS in your VPN settings.",
+		"frozen.dns":          "DNS and exit IP countries differ: frozen, closing in %s",
+		"blocked.dns":         "Blocked: DNS and exit IP countries differ",
+		"reason.dns":          "DNS and exit IP countries differ",
+		"ev.dnsleak":          "DNS and exit IP countries differ: %s",
+		"ev.dnsleak.t":        "DNS and exit IP countries differ",
+		"ev.dnsleak.b":        "Observed DNS resolver: %s. Check the DNS settings in Happ.",
 		"ev.trusted":          "Trusted network: %s",
-		"ev.frozen.dns.b":     "The IP goes through the VPN, but DNS goes through %s. If it isn't fixed within %s, I'll close it.",
-		"ev.blocked.dns.b":    "DNS goes through %s, around the VPN. Turn on DNS in your VPN settings.",
+		"ev.frozen.dns.b":     "DNS resolver %s is outside the allowed countries. Apps will close in %s.",
+		"ev.blocked.dns.b":    "DNS resolver %s is outside the allowed countries.",
 		"panel.err.custom":    "A name and at least one match rule are needed",
 		"panel.err.trust":     "Can't identify this network: Karnize doesn't see the router (e.g. when connected through a VPN only)",
 		"panel.err.country":   "A two-letter country code is needed",
@@ -339,6 +341,10 @@ func appsText(apps []string) string {
 		return "-"
 	}
 	return strings.Join(apps, ", ")
+}
+
+func statusName(st guard.Status) string {
+	return [...]string{"starting", "ok", "frozen", "blocked"}[st]
 }
 
 // StatusLine is the first line of the menu.

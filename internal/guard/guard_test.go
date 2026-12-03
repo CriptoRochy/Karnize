@@ -542,3 +542,18 @@ func TestRemovingRuleResumesWithNotice(t *testing.T) {
 		t.Fatalf("cursor frozen=%v, resumed event=%v", h.p.frozen[cursor.PID], h.had(EvResumed))
 	}
 }
+
+func TestCountryPolicyAllowsMultipleVerifiedGermanExits(t *testing.T) {
+	h := newHarness(t)
+	h.g.cfg.Allow.Countries = []string{"DE"}
+	h.step(0)
+	for _, cc := range []string{"DE", "NL", "", "DE"} {
+		h.probeFull(ProbeResult{IP: "192.0.2.1", Country: "DE", Votes: 1, Responses: 2,
+			Others: []string{"192.0.2.2"}, OtherCountries: map[string]string{"192.0.2.2": cc}})
+		if cc == "DE" {
+			h.want(OK)
+		} else {
+			h.want(Suspect)
+		}
+	}
+}

@@ -140,3 +140,9 @@ func (s Snapshot) key() string {
 	fmt.Fprintf(&b, "|%v|%v|%v|%v|%v|%s", s.Config.Allow, s.Config.Apps, len(s.Config.CustomApps), s.Config.AppRules, s.Config.TrustedNetworks, s.Config.MenuBar)
 	return b.String()
 }
+
+func (g *Guard) Snapshot(now time.Time) Snapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.snapshot(now)
+}
