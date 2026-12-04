@@ -213,6 +213,15 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return err
 	}
+	profile, hasProfile := m["windows_vpn_profile"].(string)
+	profile = strings.TrimSpace(profile)
+	if err := config.ValidateVPNProfile(profile); err != nil {
+		return err
+	}
+	poll, hasPoll := m["windows_vpn_poll"].(float64)
+	if hasPoll && (poll < 5 || poll > 600 || poll != float64(int(poll))) {
+		return errors.New("windows_vpn_poll: 5–600 s")
+	}
 	happProxy, editHapp := m["happ_proxy"].(string)
 	if _, supplied := m["happ_proxy"]; supplied {
 		if !editHapp {
@@ -232,6 +241,12 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 	}
 	var err error
 	s.G.Update(now, func(c *config.Config) {
+		if hasProfile {
+			c.WindowsVPNProfile = profile
+		}
+		if hasPoll {
+			c.WindowsVPNPoll = int(poll)
+		}
 		if editHapp {
 			c.HappProxy = happProxy
 		}
@@ -248,6 +263,7 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 			c.MinAgree = n
 		}
 		for k, dst := range map[string]*bool{
+			"windows_vpn_start": &c.WindowsVPNStart, "windows_vpn_all_users": &c.WindowsVPNAllUsers,
 			"freeze_on_network_change": &c.FreezeOnNetworkChange, "block_when_offline": &c.BlockWhenOffline,
 			"happ_connect_on_start": &c.HappConnectOnStart, "route_check": &c.RouteCheck, "check_ipv6": &c.CheckIPv6, "notifications": &c.Notifications, "update_check": &c.UpdateCheck,
 		} {

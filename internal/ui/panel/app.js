@@ -9,6 +9,7 @@ const L = {
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
     happ_start: "Подключать Happ при запуске Karnize", happ_start_hint: "Открывает сохранённое подключение Happ. Для запуска при входе в Windows включите автозапуск Karnize ниже.",
+    vpn_name: "Имя профиля из настроек Windows", vpn_scope: "Общий профиль для всех пользователей", vpn_start: "Подключать при запуске Karnize", vpn_poll: "Интервал проверки (5–600 секунд)", vpn_connected: "Подключено", vpn_disconnected: "Отключено", vpn_connecting: "Подключение", vpn_disconnecting: "Отключение", vpn_missing: "Профиль не найден", vpn_unknown: "Статус недоступен", vpn_pending: "Ожидание проверки", vpn_failed: "Попытка подключения не удалась",
     happ_proxy: "Прокси Happ", happ_disabled: "Мониторинг выключен", happ_checking: "Ожидаю первую проверку",
     happ_reachable: "Прокси отвечает", happ_unavailable: "Нет ответа через прокси",
     happ_help: "Введите локальный адрес SOCKS5 или HTTP из Happ Desktop. Пустое поле выключает мониторинг.",
@@ -56,6 +57,7 @@ const L = {
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
     happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
     happ_start: "Connect Happ when Karnize starts", happ_start_hint: "Opens the saved Happ connection. Enable Karnize at login below to run it when you sign in.",
+    vpn_name: "Windows VPN profile name", vpn_scope: "All-users profile", vpn_start: "Connect when Karnize starts", vpn_poll: "Check interval (5–600 seconds)", vpn_connected: "Connected", vpn_disconnected: "Disconnected", vpn_connecting: "Connecting", vpn_disconnecting: "Disconnecting", vpn_missing: "Profile not found", vpn_unknown: "Status unavailable", vpn_pending: "Waiting for check", vpn_failed: "Connection attempt failed",
     happ_proxy: "Happ proxy", happ_disabled: "Monitoring is off", happ_checking: "Waiting for first check",
     happ_reachable: "Proxy responding", happ_unavailable: "No response through proxy",
     happ_help: "Enter the local SOCKS5 or HTTP address from Happ Desktop. Clear the field to turn monitoring off.",
@@ -231,6 +233,7 @@ function overview() {
     ${dnsTile}
     ${netTile}
     ${happTile()}
+    ${S.goos === "windows" && S.settings.windows_vpn_profile ? `<div class="card tile"><div class="k">Windows VPN</div><div class="v">${t("vpn_" + (S.settings.windows_vpn_status || "pending"))}</div><div class="s selectable">${esc(S.settings.windows_vpn_profile)}</div></div>` : ""}
   </div>
   <div class="overview-details">
     <section><h2>${t("routes")}</h2><div class="card pad">${routes}</div></section>
@@ -370,6 +373,11 @@ function settings() {
     ${numSet("check_interval", t("o_interval"), t("o_interval_d"), s.check_interval)}
     ${numSet("min_agree", t("o_agree"), t("o_agree_d"), s.min_agree, "")}
   </div>
+  ${S.goos === "windows" ? `<h2>Windows VPN</h2><div class="card">
+   <div class="set"><div class="txt"><label for="vpnProfile">${t("vpn_name")}</label><span>${s.windows_vpn_profile ? t("vpn_"+(s.windows_vpn_status || "pending")) : ""}</span></div><input id="vpnProfile" placeholder="VPN Sudent" value="${esc(s.windows_vpn_profile || "")}"></div>
+   ${toggleSet("windows_vpn_all_users",t("vpn_scope"),"",s.windows_vpn_all_users)}
+   ${toggleSet("windows_vpn_start",t("vpn_start"),"",s.windows_vpn_start)}
+   ${numSet("windows_vpn_poll",t("vpn_poll"),"",s.windows_vpn_poll)}</div>` : ""}
   <h2>${t("happ_proxy")}</h2>
   <div class="card">
     ${S.goos === "windows" ? toggleSet("happ_connect_on_start", t("happ_start"), t("happ_start_hint"), s.happ_connect_on_start) : ""}
@@ -542,6 +550,7 @@ document.addEventListener("change", async (e) => {
   if (el.dataset.toggle) return api("toggle_app", { app: el.dataset.toggle });
   if (el.id === "autostart") return api("autostart", { value: el.checked ? "on" : "off" });
   const set = (k, v) => api("settings", { settings: { [k]: v } }).then((ok) => ok && toast(t("saved")));
+  if (el.id === "vpnProfile") return set("windows_vpn_profile", el.value);
   if (el.id === "happProxy") return set("happ_proxy", el.value);
   if (el.dataset.set) return set(el.dataset.set, el.checked);
   if (el.dataset.num) return set(el.dataset.num, +el.value);

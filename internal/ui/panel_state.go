@@ -140,6 +140,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		"netId": snap.NetID, "network": snap.Network, "trusted": trusted,
 		"apps": panelApps(snap), "allow": ruleOf(cfg.Allow),
 		"settings": map[string]any{
+			"windows_vpn_profile": cfg.WindowsVPNProfile, "windows_vpn_start": cfg.WindowsVPNStart, "windows_vpn_all_users": cfg.WindowsVPNAllUsers, "windows_vpn_poll": cfg.WindowsVPNPoll, "windows_vpn_status": snap.WindowsVPNStatus,
 			"grace": int(cfg.Grace.D().Seconds()), "close_timeout": int(cfg.CloseTimeout.D().Seconds()),
 			"check_interval": int(cfg.CheckInterval.D().Seconds()), "min_agree": cfg.MinAgree,
 			"freeze_on_network_change": cfg.FreezeOnNetworkChange, "block_when_offline": cfg.BlockWhenOffline,

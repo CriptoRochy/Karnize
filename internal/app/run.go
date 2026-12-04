@@ -49,6 +49,7 @@ func NewRunner(ctx context.Context, cfg *config.Config, firstRun bool) *Runner {
 // Run blocks until ctx is cancelled, then un-freezes everything.
 func (r *Runner) Run() {
 	go r.watchHapp()
+	go r.watchWindowsVPN()
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	cp := time.NewTicker(cfgPoll)

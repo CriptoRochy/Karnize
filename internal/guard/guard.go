@@ -148,6 +148,7 @@ type Guard struct {
 	dnsWarned      string
 	routes         map[string]Route
 	autoAllow      bool
+	vpnStatus      string
 	happ           HappState
 
 	counters Counters
@@ -181,6 +182,9 @@ func (g *Guard) OnChange(f func(Snapshot, []Event)) {
 func (g *Guard) setConfig(c *config.Config) []procs.Proc {
 	if g.cfg == nil || c.HappProxy != g.cfg.HappProxy {
 		g.happ = HappState{}
+	}
+	if g.cfg == nil || c.WindowsVPNProfile != g.cfg.WindowsVPNProfile || c.WindowsVPNAllUsers != g.cfg.WindowsVPNAllUsers {
+		g.vpnStatus = ""
 	}
 	g.cfg = c.Clone()
 	all := procs.Targets(g.cfg)

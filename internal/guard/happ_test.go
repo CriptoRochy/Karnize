@@ -26,3 +26,20 @@ func TestHappMonitorRecoversAndDiscardsOldEndpoint(t *testing.T) {
 		t.Fatalf("stale result accepted after config changed: %+v", s.Happ)
 	}
 }
+
+func TestWindowsVPNStatusMatchesPhonebook(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	cfg := h.g.Snapshot(h.now).Config
+	cfg.WindowsVPNProfile = "Office"
+	h.g.SetConfig(h.now, cfg)
+	h.g.SetVPNStatus("Office", false, "connected")
+	if h.g.Snapshot(h.now).WindowsVPNStatus != "connected" {
+		t.Fatal("missing status")
+	}
+	cfg.WindowsVPNAllUsers = true
+	h.g.SetConfig(h.now, cfg)
+	h.g.SetVPNStatus("Office", false, "disconnected")
+	if h.g.Snapshot(h.now).WindowsVPNStatus != "" {
+		t.Fatal("old phone book status leaked")
+	}
+}

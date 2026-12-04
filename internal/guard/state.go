@@ -58,35 +58,36 @@ type GroupState struct {
 }
 
 type Snapshot struct {
-	Happ            HappState
-	Status          Status // the worst of the groups
-	Reason          Reason
-	IP, Country     string
-	IP6, Country6   string
-	Others          []string // addresses other IP services reported
-	DNS, DNSCountry string
-	DNSLeak         bool
-	Routes          []Route // what the protected services see, if route checks answered
-	NetID           string
-	Network         string // name of the trusted network we're on, if any
-	Offline         bool
-	Checking        bool
-	AllowedNow      bool          // the shared rules allow the current network
-	GraceLeft       time.Duration // shortest time until apps are closed
-	PausedUntil     time.Time     // zero if not paused
-	Running         []procs.Proc  // protected apps' processes right now
-	Frozen          int
-	Groups          []GroupState
-	Counters        Counters
-	Config          *config.Config
-	History         []Event
+	WindowsVPNStatus string
+	Happ             HappState
+	Status           Status // the worst of the groups
+	Reason           Reason
+	IP, Country      string
+	IP6, Country6    string
+	Others           []string // addresses other IP services reported
+	DNS, DNSCountry  string
+	DNSLeak          bool
+	Routes           []Route // what the protected services see, if route checks answered
+	NetID            string
+	Network          string // name of the trusted network we're on, if any
+	Offline          bool
+	Checking         bool
+	AllowedNow       bool          // the shared rules allow the current network
+	GraceLeft        time.Duration // shortest time until apps are closed
+	PausedUntil      time.Time     // zero if not paused
+	Running          []procs.Proc  // protected apps' processes right now
+	Frozen           int
+	Groups           []GroupState
+	Counters         Counters
+	Config           *config.Config
+	History          []Event
 }
 
 func (g *Guard) snapshot(now time.Time) Snapshot {
 	s := Snapshot{
-		Status: OK,
-		Happ:   g.happ,
-		IP:     g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
+		Status: OK, WindowsVPNStatus: g.vpnStatus,
+		Happ: g.happ,
+		IP:   g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
 		DNS: g.dns, DNSCountry: g.dnsCC, NetID: g.netID,
 		Offline: g.offline, Checking: g.probing,
 		Routes:   g.routeIPs(),

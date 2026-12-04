@@ -177,6 +177,7 @@ func Render(c *Config) string {
 	fmt.Fprintf(&b, "%s\nmin_agree: %d\n\n", t.agree, c.MinAgree)
 	fmt.Fprintf(&b, "%s\ncheck_ipv6: %t\n\n", t.ipv6, c.CheckIPv6)
 	fmt.Fprintf(&b, "%s\nroute_check: %t\n\n", t.route, c.RouteCheck)
+	fmt.Fprintf(&b, "windows_vpn_profile: %s\nwindows_vpn_start: %t\nwindows_vpn_all_users: %t\nwindows_vpn_poll: %d\n", strconv.Quote(c.WindowsVPNProfile), c.WindowsVPNStart, c.WindowsVPNAllUsers, c.WindowsVPNPoll)
 	fmt.Fprintf(&b, "happ_connect_on_start: %t\n", c.HappConnectOnStart)
 	fmt.Fprintf(&b, "happ_proxy: %s\n\n", strconv.Quote(c.HappProxy))
 	fmt.Fprintf(&b, "%s\ndns_check: %s\n\n", t.dns, c.DNSCheck)
