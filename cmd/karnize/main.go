@@ -128,7 +128,7 @@ func run(tray bool) {
 		stop()
 		return
 	}
-	t := &ui.Tray{G: r.G, Version: version, OnQuit: stop, UpdateCheck: cfg.UpdateCheck, Stats: stats}
+	t := &ui.Tray{G: r.G, Version: version, OnQuit: stop, Stats: stats}
 	srv.UpdateAvailable, srv.InstallUpdate = t.UpdateAvailable, t.InstallUpdate
 	go func() {
 		<-sig

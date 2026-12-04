@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/app"
@@ -25,6 +26,7 @@ var panelFiles embed.FS
 // and every request needs the random token from panel.json (readable by the user
 // only), so neither another site in a browser nor another user can reach it.
 type Server struct {
+	traffic trafficMonitor
 	G       *guard.Guard
 	Stats   *app.Stats
 	Version string
@@ -74,6 +76,9 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	}
 
+	if runtime.GOOS == "windows" {
+		go s.traffic.run(ctx)
+	}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(panelFiles, "panel")
 	mux.Handle("GET /", http.FileServer(http.FS(static)))

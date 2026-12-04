@@ -85,6 +85,7 @@ type Config struct {
 	DNSCheck           string   `yaml:"dns_check"`
 	IPv6Services       []string `yaml:"ipv6_services"`
 	MenuBar            string   `yaml:"menubar"`
+	AutoUpdate         bool     `yaml:"auto_update"`
 	UpdateCheck        bool     `yaml:"update_check"`
 	Language           string   `yaml:"language"`
 	Notifications      bool     `yaml:"notifications"`

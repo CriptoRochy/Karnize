@@ -5,6 +5,7 @@
 
 const L = {
   ru: {
+    last_minute: "Последняя минута", traffic: "Анализ трафика", lead_traffic: "Физические сетевые адаптеры Windows · обновление каждые 2 секунды", rx: "Приём", tx: "Отдача", total_rx: "Всего принято", total_tx: "Всего отправлено", traffic_wait: "Ожидание данных адаптеров", auto_update: "Автоустановка релизов GitHub", auto_update_hint: "При включённой проверке обновлений Karnize установит новый релиз и перезапустится.",
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
@@ -53,6 +54,7 @@ const L = {
     history_empty: "Пока ничего не случилось", paused_until: "Пауза до", paused_forever: "Пауза до перезапуска",
   },
   en: {
+    last_minute: "Last minute", traffic: "Traffic analysis", lead_traffic: "Physical Windows network adapters · sampled every 2 seconds", rx: "Download", tx: "Upload", total_rx: "Total received", total_tx: "Total sent", traffic_wait: "Waiting for adapter data", auto_update: "Install GitHub releases automatically", auto_update_hint: "With update checks enabled, Karnize installs the new release and restarts.",
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
     happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
@@ -103,6 +105,7 @@ const L = {
 };
 
 const ICONS = {
+  traffic: '<path d="M7 3v16m-4-4 4 4 4-4m6 6V5m-4 4 4-4 4 4"/>',
   overview: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   allow: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
@@ -120,7 +123,7 @@ const ICONS = {
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const PAGES = ["overview", "apps", "allow", "happ_routing", "networks", "stats", "history", "settings", "about"];
+const PAGES = ["overview", "traffic", "apps", "allow", "happ_routing", "networks", "stats", "history", "settings", "about"];
 let S = null; // last state
 let page = (location.hash || "#overview").slice(1);
 let countries = [];
@@ -205,6 +208,22 @@ function happTile() {
     <div class="v">${t(status)}</div><div class="s selectable">${ips.map(esc).join(", ")}</div></div>`;
 }
 
+function trafficBytes(n) {
+  const units = ["B","KiB","MiB","GiB","TiB"];
+  const i = Math.min(units.length-1, Math.max(0, Math.floor(Math.log2(n || 1)/10)));
+  return (n/1024**i).toLocaleString(undefined,{maximumFractionDigits:1})+" "+units[i];
+}
+function trafficTile() {
+  const v=S.traffic;
+  return `<div class="card tile"><a class="k" href="#traffic">${t("traffic")}</a><div class="v">${v?.Ready ? "↓ "+trafficBytes(v.Rx)+"/s" : t("traffic_wait")}</div>${v?.Ready ? `<div class="s">↑ ${trafficBytes(v.Tx)}/s</div>` : ""}</div>`;
+}
+function traffic() {
+  if (!S.traffic?.Ready) return `<div class="card pad">${t("traffic_wait")}</div>`;
+  const adapters = S.traffic.Interfaces.map(n=>`<section><h2>${esc(n.Name)}</h2><div class="card pad"><p>↓ ${t("rx")} · ${trafficBytes(n.Rx)}/s</p><p>↑ ${t("tx")} · ${trafficBytes(n.Tx)}/s</p><p>${t("total_rx")} · ${trafficBytes(n.Received)}</p><p>${t("total_tx")} · ${trafficBytes(n.Sent)}</p></div></section>`).join("");
+  const rows = [...(S.traffic.History || [])].reverse().map(p => `<tr><td>${new Date(p.At*1000).toLocaleTimeString()}</td><td>${trafficBytes(p.Rx)}/s</td><td>${trafficBytes(p.Tx)}/s</td></tr>`).join("");
+  return adapters + `<h2>${t("last_minute")}</h2><div class="card pad"><table style="width:100%;text-align:left"><thead><tr><th></th><th>↓ ${t("rx")}</th><th>↑ ${t("tx")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 function overview() {
   const icon = { ok: "check", frozen: "snow", starting: "snow", blocked: "stop", paused: "pause" }[S.status];
   const grace = S.settings.grace || 1;
@@ -232,6 +251,7 @@ function overview() {
     <div class="card tile ${S.reason === "v6" ? "warn" : ""}"><div class="k">${t("ipv6")}</div><div class="v selectable">${S.ip6 ? esc(S.ip6) : "-"}</div><div class="s">${S.ip6 ? country(S.country6) : t("ipv6_none")}</div></div>
     ${dnsTile}
     ${netTile}
+    ${S.goos==="windows" ? trafficTile() : ""}
     ${happTile()}
     ${S.goos === "windows" && S.settings.windows_vpn_profile ? `<div class="card tile"><div class="k">Windows VPN</div><div class="v">${t("vpn_" + (S.settings.windows_vpn_status || "pending"))}</div><div class="s selectable">${esc(S.settings.windows_vpn_profile)}</div></div>` : ""}
   </div>
@@ -394,6 +414,7 @@ function settings() {
   </div>
   <h2>${t("g_system")}</h2><div class="card">
     <div class="set"><div class="txt"><b>${t("o_autostart")}</b></div><label class="switch"><input type="checkbox" id="autostart" ${S.autostart ? "checked" : ""}><span></span></label></div>
+    ${toggleSet("auto_update", t("auto_update"), t("auto_update_hint"), s.auto_update)}
     ${toggleSet("update_check", t("o_update"), t("o_update_d"), s.update_check)}
   </div>
   <h2>${t("g_files")}</h2><div class="card pad" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -457,11 +478,11 @@ document.addEventListener("submit", async (event) => {
   }
 });
 
-const RENDER = { overview, apps, allow, happ_routing, networks, stats, history, settings, about };
+const RENDER = { overview, traffic, apps, allow, happ_routing, networks, stats, history, settings, about };
 
 function nav() {
   const bad = S.status === "frozen" || S.status === "blocked";
-  document.getElementById("nav").innerHTML = PAGES.map((p) =>
+  document.getElementById("nav").innerHTML = PAGES.filter(p => p !== "traffic" || S.goos === "windows").map((p) =>
     `<a href="#${p}" class="${p === page ? "on" : ""}">${svg(p)}<span>${t(p)}</span>${p === "overview" && bad ? `<span class="badge ${S.status}">!</span>` : ""}</a>`).join("");
   document.getElementById("ver").textContent = S.version;
 }

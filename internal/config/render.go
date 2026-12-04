@@ -183,6 +183,7 @@ func Render(c *Config) string {
 	fmt.Fprintf(&b, "%s\ndns_check: %s\n\n", t.dns, c.DNSCheck)
 	fmt.Fprintf(&b, "%s\nipv6_services:%s\n\n", t.services6, list(c.IPv6Services))
 	fmt.Fprintf(&b, "%s\nmenubar: %s\n\n", t.menubar, c.MenuBar)
+	fmt.Fprintf(&b, "auto_update: %t\n", c.AutoUpdate)
 	fmt.Fprintf(&b, "%s\nupdate_check: %t\n\n", t.update, c.UpdateCheck)
 	fmt.Fprintf(&b, "%s\nlanguage: %s\n\n", t.lang, c.Language)
 	fmt.Fprintf(&b, "%s\nnotifications: %t\n", t.notify, c.Notifications)

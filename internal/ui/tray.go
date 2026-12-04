@@ -27,11 +27,11 @@ const (
 
 // Tray is the menu bar (macOS) / notification area (Windows, Linux) app.
 type Tray struct {
-	G           *guard.Guard
-	Version     string
-	OnQuit      func()
-	UpdateCheck bool
-	Stats       *app.Stats
+	G          *guard.Guard
+	Version    string
+	OnQuit     func()
+	installing bool
+	Stats      *app.Stats
 
 	mu           sync.Mutex
 	lastIcon     string
@@ -147,9 +147,7 @@ func (t *Tray) onReady() {
 	t.G.OnChange(t.render)
 	t.render(t.G.Snapshot(time.Now()), nil)
 	go t.loop()
-	if t.UpdateCheck {
-		go t.updateLoop()
-	}
+	go t.updateLoop()
 }
 
 func (t *Tray) loop() {
@@ -230,7 +228,19 @@ func (t *Tray) loop() {
 func (t *Tray) updateLoop() {
 	time.Sleep(time.Minute)
 	notified := ""
+	var next time.Time
 	for {
+		cfg := t.G.Snapshot(time.Now()).Config
+		if !cfg.UpdateCheck {
+			next = time.Time{}
+			time.Sleep(time.Minute)
+			continue
+		}
+		if time.Now().Before(next) {
+			time.Sleep(time.Minute)
+			continue
+		}
+		next = time.Now().Add(24 * time.Hour)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		rel, err := update.Latest(ctx)
 		cancel()
@@ -241,13 +251,19 @@ func (t *Tray) updateLoop() {
 			t.mUpdate.SetTitle("⬆ " + T("update.available", rel.Version()))
 			t.mUpdate.Enable()
 			t.mUpdate.Show()
-			if notified != rel.Version() {
+			cfg = t.G.Snapshot(time.Now()).Config
+			if cfg.AutoUpdate && cfg.UpdateCheck {
+				if t.installUpdateMode(true) {
+					close(t.quitNow)
+					return
+				}
+			} else if notified != rel.Version() {
 				notified = rel.Version()
 				app.Notify(T("update.t", rel.Version()), T("update.b", rel.Version()))
 				app.Logf("доступна версия %s", rel.Version())
 			}
 		}
-		time.Sleep(24 * time.Hour)
+		time.Sleep(time.Minute)
 	}
 }
 
@@ -270,12 +286,18 @@ func (t *Tray) InstallUpdate() {
 
 // installUpdate replaces Karnize with the new version and restarts it; true means we're exiting.
 func (t *Tray) installUpdate() bool {
+	return t.installUpdateMode(false)
+}
+
+func (t *Tray) installUpdateMode(automatic bool) bool {
 	t.mu.Lock()
 	rel := t.latest
-	t.mu.Unlock()
-	if rel.Tag == "" {
+	if rel.Tag == "" || t.installing {
+		t.mu.Unlock()
 		return false
 	}
+	t.installing = true
+	t.mu.Unlock()
 	t.mUpdate.SetTitle(T("update.installing", rel.Version()))
 	t.mUpdate.Disable()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -284,7 +306,12 @@ func (t *Tray) installUpdate() bool {
 	if err != nil {
 		app.Logf("обновление не установилось: %v", err)
 		app.Notify(T("update.failed.t"), T("update.failed.b", err))
-		_ = app.OpenURL(rel.Page)
+		if !automatic {
+			_ = app.OpenURL(rel.Page)
+		}
+		t.mu.Lock()
+		t.installing = false
+		t.mu.Unlock()
 		t.mUpdate.SetTitle("⬆ " + T("update.available", rel.Version()))
 		t.mUpdate.Enable()
 		return false

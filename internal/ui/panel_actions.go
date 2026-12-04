@@ -265,7 +265,7 @@ func (s *Server) settings(now time.Time, raw json.RawMessage) error {
 		for k, dst := range map[string]*bool{
 			"windows_vpn_start": &c.WindowsVPNStart, "windows_vpn_all_users": &c.WindowsVPNAllUsers,
 			"freeze_on_network_change": &c.FreezeOnNetworkChange, "block_when_offline": &c.BlockWhenOffline,
-			"happ_connect_on_start": &c.HappConnectOnStart, "route_check": &c.RouteCheck, "check_ipv6": &c.CheckIPv6, "notifications": &c.Notifications, "update_check": &c.UpdateCheck,
+			"happ_connect_on_start": &c.HappConnectOnStart, "route_check": &c.RouteCheck, "check_ipv6": &c.CheckIPv6, "notifications": &c.Notifications, "auto_update": &c.AutoUpdate, "update_check": &c.UpdateCheck,
 		} {
 			if v, ok := m[k].(bool); ok {
 				*dst = v
