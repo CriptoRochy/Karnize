@@ -6,8 +6,9 @@ func TestHappProxyConfig(t *testing.T) {
 	for _, raw := range []string{"", "socks5://127.0.0.1:10808", "http://[::1]:10809"} {
 		c := Default()
 		c.HappProxy = raw
+		c.HappConnectOnStart = raw != ""
 		parsed, err := Parse([]byte(Render(c)))
-		if err != nil || parsed.HappProxy != raw {
+		if err != nil || parsed.HappProxy != raw || parsed.HappConnectOnStart != c.HappConnectOnStart {
 			t.Fatalf("round trip for %q: %#v, %v", raw, parsed, err)
 		}
 	}

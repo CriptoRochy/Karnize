@@ -19,6 +19,8 @@ func (g *Guard) apply(now time.Time, c *config.Config, save bool) {
 		g.save()
 	}
 	g.reevaluateAll(now)
+	g.stopProbe()
+	g.nextCheck = now
 	g.enforce(now)
 }
 

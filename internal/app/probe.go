@@ -18,46 +18,49 @@ type happObservation struct {
 	ips   []string
 }
 
-func (r *Runner) probe(c *config.Config) {
+func (r *Runner) probe(id uint64, c *config.Config) func() {
+	ctx, cancel := context.WithCancel(r.ctx)
 	go func() {
-		res := r.collectProbe(c)
+		res := r.collectProbe(ctx, c)
+		res.ID = id
 		select {
 		case r.results <- res:
-		case <-r.ctx.Done():
+		case <-ctx.Done():
 		}
 	}()
+	return cancel
 }
 
-func (r *Runner) collectProbe(c *config.Config) guard.ProbeResult {
+func (r *Runner) collectProbe(ctx context.Context, c *config.Config) guard.ProbeResult {
 	var res guard.ProbeResult
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		var v4 netwatch.IPResult
-		v4, res.Err = netwatch.PublicIP(r.ctx, c.IPServices, httpTimeout, false)
+		v4, res.Err = netwatch.PublicIP(ctx, c.IPServices, httpTimeout, false)
 		res.IP, res.Votes, res.Others, res.Responses = v4.IP, v4.Votes, v4.Others, v4.Responses
 		res.OtherCountries = make(map[string]string, len(v4.Others))
 		var mu sync.Mutex
 		var lookups sync.WaitGroup
 		for _, ip := range v4.Others {
 			lookups.Go(func() {
-				cc := r.geo.Country(r.ctx, ip, httpTimeout)
+				cc := r.geo.Country(ctx, ip, httpTimeout)
 				mu.Lock()
 				res.OtherCountries[ip] = cc
 				mu.Unlock()
 			})
 		}
 		if res.Err == nil {
-			res.Country = r.geo.Country(r.ctx, res.IP, httpTimeout)
+			res.Country = r.geo.Country(ctx, res.IP, httpTimeout)
 		}
 		lookups.Wait()
 	})
 	if c.CheckIPv6 {
 		wg.Go(func() {
 			// One answer is enough here: the point is to see whether IPv6 goes around the VPN.
-			v6, err6 := netwatch.PublicIP(r.ctx, c.IPv6Services, httpTimeout, true)
+			v6, err6 := netwatch.PublicIP(ctx, c.IPv6Services, httpTimeout, true)
 			if err6 == nil {
 				res.IP6 = v6.IP
-				res.Country6 = r.geo.Country(r.ctx, v6.IP, httpTimeout)
+				res.Country6 = r.geo.Country(ctx, v6.IP, httpTimeout)
 			}
 		})
 	}
@@ -65,9 +68,9 @@ func (r *Runner) collectProbe(c *config.Config) guard.ProbeResult {
 		if urls := procs.RouteURLs(procs.Targets(c)); len(urls) > 0 {
 			wg.Go(func() {
 				res.Routes = map[string]guard.Route{}
-				for u, rt := range netwatch.Routes(r.ctx, urls, httpTimeout) {
+				for u, rt := range netwatch.Routes(ctx, urls, httpTimeout) {
 					if rt.Country == "" { // loc=XX or Tor: ask the geo services like for any IP
-						rt.Country = r.geo.Country(r.ctx, rt.IP, httpTimeout)
+						rt.Country = r.geo.Country(ctx, rt.IP, httpTimeout)
 					}
 					res.Routes[u] = guard.Route{IP: rt.IP, Country: rt.Country}
 				}
@@ -77,11 +80,11 @@ func (r *Runner) collectProbe(c *config.Config) guard.ProbeResult {
 	wg.Go(func() {
 		res.NetID = netwatch.NetworkID()
 		if c.DNSCheck != "off" {
-			ctx, cancel := context.WithTimeout(r.ctx, httpTimeout)
-			res.DNS = netwatch.DNSResolver(ctx)
+			dnsCtx, cancel := context.WithTimeout(ctx, httpTimeout)
+			res.DNS = netwatch.DNSResolver(dnsCtx)
 			cancel()
 			if res.DNS != "" {
-				res.DNSCountry = r.geo.Country(r.ctx, res.DNS, httpTimeout)
+				res.DNSCountry = r.geo.Country(ctx, res.DNS, httpTimeout)
 			}
 		}
 	})

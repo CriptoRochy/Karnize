@@ -72,17 +72,18 @@ type Config struct {
 	CloseTimeout          Duration `yaml:"close_timeout"`
 	CheckInterval         Duration `yaml:"check_interval"`
 
-	IPServices    []string `yaml:"ip_services"`
-	MinAgree      int      `yaml:"min_agree"`
-	CheckIPv6     bool     `yaml:"check_ipv6"`
-	RouteCheck    bool     `yaml:"route_check"`
-	HappProxy     string   `yaml:"happ_proxy"`
-	DNSCheck      string   `yaml:"dns_check"`
-	IPv6Services  []string `yaml:"ipv6_services"`
-	MenuBar       string   `yaml:"menubar"`
-	UpdateCheck   bool     `yaml:"update_check"`
-	Language      string   `yaml:"language"`
-	Notifications bool     `yaml:"notifications"`
+	IPServices         []string `yaml:"ip_services"`
+	MinAgree           int      `yaml:"min_agree"`
+	CheckIPv6          bool     `yaml:"check_ipv6"`
+	RouteCheck         bool     `yaml:"route_check"`
+	HappConnectOnStart bool     `yaml:"happ_connect_on_start"`
+	HappProxy          string   `yaml:"happ_proxy"`
+	DNSCheck           string   `yaml:"dns_check"`
+	IPv6Services       []string `yaml:"ipv6_services"`
+	MenuBar            string   `yaml:"menubar"`
+	UpdateCheck        bool     `yaml:"update_check"`
+	Language           string   `yaml:"language"`
+	Notifications      bool     `yaml:"notifications"`
 }
 
 var DefaultIPServices = []string{

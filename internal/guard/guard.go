@@ -63,6 +63,7 @@ const (
 const Forever = time.Duration(1<<63 - 1)
 
 type ProbeResult struct {
+	ID              uint64 // identifies the network check that produced this observation
 	IP, Country     string
 	Responses       int
 	OtherCountries  map[string]string
@@ -83,9 +84,9 @@ type Route struct {
 }
 
 type Deps struct {
-	Fingerprint func() string
+	Fingerprint func() (string, error)
 	// StartProbe begins an IP check in the background; its result must come back through HandleProbe.
-	StartProbe func(c *config.Config)
+	StartProbe func(id uint64, c *config.Config) (cancel func())
 	Procs      procs.Controller
 	SaveConfig func(*config.Config) error
 	Self       int
@@ -135,6 +136,9 @@ type Guard struct {
 	netID          string
 	offline        bool
 	lastFP         string
+	haveFP         bool
+	probeID        uint64
+	cancelProbe    func()
 	nextCheck      time.Time
 	probing        bool
 	probeStarted   time.Time
@@ -294,8 +298,14 @@ func (g *Guard) Step(now time.Time) {
 	}
 	g.lastStep = now
 
-	if fp := g.d.Fingerprint(); fp != g.lastFP {
-		if g.lastFP != "" {
+	if fp, err := g.d.Fingerprint(); err == nil && (!g.haveFP || fp != g.lastFP) {
+		g.stopProbe()
+		if g.haveFP || g.ip != "" || g.offline {
+			// Cached observations and router trust belong to the previous network.
+			g.ip, g.country, g.ip6, g.cc6 = "", "", "", ""
+			g.netID, g.dns, g.dnsCC = "", "", ""
+			g.others, g.otherCountries, g.routes = nil, nil, nil
+			g.votes, g.responses, g.offline = 0, 0, false
 			g.emit(now, Event{Kind: EvNetChanged})
 			if g.cfg.FreezeOnNetworkChange && !g.paused(now) {
 				for _, gr := range g.groups {
@@ -305,7 +315,7 @@ func (g *Guard) Step(now time.Time) {
 				}
 			}
 		}
-		g.lastFP = fp
+		g.lastFP, g.haveFP = fp, true
 		g.nextCheck = now // check the IP right away
 	}
 
@@ -316,21 +326,33 @@ func (g *Guard) Step(now time.Time) {
 	}
 
 	if g.probing && now.Sub(g.probeStarted) > probeStuck {
-		g.probing = false
+		g.stopProbe()
 	}
 	if !g.probing && !now.Before(g.nextCheck) {
 		g.probing = true
 		g.probeStarted = now
-		g.d.StartProbe(g.cfg.Clone())
+		g.probeID++
+		g.cancelProbe = g.d.StartProbe(g.probeID, g.cfg.Clone())
 	}
 
 	for _, gr := range g.groups {
+		if gr.reason == NetChanged && !g.cfg.BlockWhenOffline {
+			continue // a pending network check alone cannot justify closing the app
+		}
 		if gr.status == Suspect && now.Sub(gr.since) >= g.cfg.Grace.D() {
 			g.toBlocked(now, gr)
 		}
 	}
 	g.enforce(now)
 	g.publish(now)
+}
+
+func (g *Guard) stopProbe() {
+	if g.cancelProbe != nil {
+		g.cancelProbe()
+		g.cancelProbe = nil
+	}
+	g.probing = false
 }
 
 func (g *Guard) save() {

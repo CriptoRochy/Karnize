@@ -37,6 +37,8 @@ The installers take the files from the [latest release](https://github.com/Cript
 
 ## Happ Desktop
 
+On Windows enable **Connect Happ when Karnize starts** and **Start at login**. Configure your server and per-app list once in Happ. At subsequent logins Karnize loads its configuration and requests a connection using `happ://open`. The corresponding YAML setting is `happ_connect_on_start: true`.
+
 Enter the local SOCKS5 or HTTP address from your Happ profile under **Settings → Happ proxy**. For example, enter `socks5://127.0.0.1:10808` with the port configured in Happ. The overview displays the results of HTTPS probes through that proxy and their observed egress addresses. Probes continue after Happ restarts. An absent response may reflect the proxy, route, or probe service.
 
 **Happ routing** exports an import link with exact domains or patterns such as `*.example.com`. Open the link in Happ and activate the imported profile there. Happ applies the rules to traffic it handles. Monitoring the proxy is independent of Karnize's existing process protection.

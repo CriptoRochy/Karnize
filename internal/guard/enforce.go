@@ -182,6 +182,7 @@ func (g *Guard) enforceGroup(now time.Time, gr *group) {
 func (g *Guard) Shutdown() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.stopProbe()
 	g.resumeAll()
 }
 

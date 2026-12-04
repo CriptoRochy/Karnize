@@ -8,6 +8,7 @@ const L = {
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
+    happ_start: "Подключать Happ при запуске Karnize", happ_start_hint: "Открывает сохранённое подключение Happ. Для запуска при входе в Windows включите автозапуск Karnize ниже.",
     happ_proxy: "Прокси Happ", happ_disabled: "Мониторинг выключен", happ_checking: "Ожидаю первую проверку",
     happ_reachable: "Прокси отвечает", happ_unavailable: "Нет ответа через прокси",
     happ_help: "Введите локальный адрес SOCKS5 или HTTP из Happ Desktop. Пустое поле выключает мониторинг.",
@@ -54,6 +55,7 @@ const L = {
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
     happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
+    happ_start: "Connect Happ when Karnize starts", happ_start_hint: "Opens the saved Happ connection. Enable Karnize at login below to run it when you sign in.",
     happ_proxy: "Happ proxy", happ_disabled: "Monitoring is off", happ_checking: "Waiting for first check",
     happ_reachable: "Proxy responding", happ_unavailable: "No response through proxy",
     happ_help: "Enter the local SOCKS5 or HTTP address from Happ Desktop. Clear the field to turn monitoring off.",
@@ -370,6 +372,7 @@ function settings() {
   </div>
   <h2>${t("happ_proxy")}</h2>
   <div class="card">
+    ${S.goos === "windows" ? toggleSet("happ_connect_on_start", t("happ_start"), t("happ_start_hint"), s.happ_connect_on_start) : ""}
     <div class="set">
       <div class="txt"><label for="happProxy">${t("happ_proxy")}</label><span id="happHelp">${t("happ_help")}</span></div>
       <input id="happProxy" aria-describedby="happHelp" type="text" spellcheck="false"

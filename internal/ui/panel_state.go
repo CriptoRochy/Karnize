@@ -143,7 +143,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 			"grace": int(cfg.Grace.D().Seconds()), "close_timeout": int(cfg.CloseTimeout.D().Seconds()),
 			"check_interval": int(cfg.CheckInterval.D().Seconds()), "min_agree": cfg.MinAgree,
 			"freeze_on_network_change": cfg.FreezeOnNetworkChange, "block_when_offline": cfg.BlockWhenOffline,
-			"happ_proxy": cfg.HappProxy, "route_check": cfg.RouteCheck, "check_ipv6": cfg.CheckIPv6, "dns_check": cfg.DNSCheck, "notifications": cfg.Notifications,
+			"happ_connect_on_start": cfg.HappConnectOnStart, "happ_proxy": cfg.HappProxy, "route_check": cfg.RouteCheck, "check_ipv6": cfg.CheckIPv6, "dns_check": cfg.DNSCheck, "notifications": cfg.Notifications,
 			"menubar": cfg.MenuBar, "update_check": cfg.UpdateCheck, "language": cfg.Language,
 		},
 		"autostart": app.AutostartEnabled(),

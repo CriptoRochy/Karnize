@@ -21,8 +21,11 @@ func (g *Guard) dnsLeak(a config.Allow) bool {
 func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if !g.probing || r.ID != g.probeID {
+		return
+	}
 	defer g.publish(now)
-	g.probing = false
+	g.stopProbe()
 
 	if r.NetID != g.netID {
 		g.netID = r.NetID
@@ -76,10 +79,10 @@ func (g *Guard) handleOffline(now time.Time) {
 		switch {
 		case g.cfg.BlockWhenOffline && (gr.status == OK || gr.status == Starting):
 			g.toSuspect(now, gr, Offline)
-		case gr.status == Suspect:
+		case !g.cfg.BlockWhenOffline && (gr.status == Starting || gr.reason == NetChanged || gr.reason == Offline):
+			g.toOK(now, gr)
+		case g.cfg.BlockWhenOffline && gr.status == Suspect:
 			gr.reason = Offline
-		case !g.cfg.BlockWhenOffline && gr.status == Starting:
-			gr.status = OK
 		}
 	}
 }
@@ -88,8 +91,8 @@ func (g *Guard) allowFirstNetwork(now time.Time) {
 	if !g.autoAllow {
 		return
 	}
-	g.autoAllow = false
 	if !g.cfg.Allow.IsEmpty() {
+		g.autoAllow = false
 		return
 	}
 
@@ -101,11 +104,15 @@ func (g *Guard) allowFirstNetwork(now time.Time) {
 		}
 		ip, country = routes[0].IP, routes[0].Country
 	} else {
+		if g.votes < g.cfg.Need() || len(g.others) != 0 {
+			return // wait for a confirmed initial address before persisting it
+		}
 		g.cfg.Allow.AddIP(g.ip)
 	}
 	if g.ip6 != "" {
 		g.cfg.Allow.AddIP(g.ip6)
 	}
+	g.autoAllow = false
 	g.save()
 	g.emit(now, Event{Kind: EvAutoAllowed, IP: ip, Country: country, Notify: true})
 }

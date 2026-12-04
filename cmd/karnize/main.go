@@ -107,6 +107,9 @@ func run(tray bool) {
 
 	done := make(chan struct{})
 	go func() { r.Run(); close(done) }()
+	if cfg.HappConnectOnStart {
+		connectHappOnStart()
+	}
 	stop := func() {
 		cancel()
 		<-done // Run un-freezes everything before returning
