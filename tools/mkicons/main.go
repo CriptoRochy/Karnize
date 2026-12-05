@@ -25,7 +25,7 @@ func main() {
 	}
 	save(filepath.Join(out, "icon-256.png"), 256)
 	must(os.WriteFile(filepath.Join(out, "karnize.ico"),
-		ui.ICO(ui.AppIcon(16), ui.AppIcon(32), ui.AppIcon(48), ui.AppIcon(256)), 0o644))
+		ui.TaskbarIcon(), 0o644))
 }
 
 func save(path string, n int) {

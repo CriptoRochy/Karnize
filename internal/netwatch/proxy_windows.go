@@ -1,6 +1,7 @@
 package netwatch
 
 import (
+	"net/http"
 	"net/url"
 
 	"golang.org/x/sys/windows/registry"
@@ -17,3 +18,5 @@ func SystemProxy() *url.URL {
 	server, _, _ := k.GetStringValue("ProxyServer")
 	return parseWinProxy(enabled == 1, server)
 }
+
+func proxySelector() func(*http.Request) (*url.URL, error) { return http.ProxyURL(SystemProxy()) }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,9 @@ import (
 
 //go:embed panel
 var panelFiles embed.FS
+
+//go:embed happ-routing.json
+var happProfile []byte
 
 // Server is the local API behind the Karnize panel. It listens on 127.0.0.1 only,
 // and every request needs the random token from panel.json (readable by the user
@@ -84,6 +88,11 @@ func (s *Server) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(panelFiles, "panel")
 	mux.Handle("GET /", http.FileServer(http.FS(static)))
+	icon := TaskbarIcon()
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/x-icon")
+		w.Write(icon)
+	})
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/countries", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, countryList()) })
 	mux.HandleFunc("POST /api/do", s.do)
@@ -240,7 +249,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{
-		"lang": Lang, "goos": runtime.GOOS, "version": s.Version,
+		"deviceRouted": snap.DeviceRouted, "lang": Lang, "goos": runtime.GOOS, "version": s.Version,
 		"status": panelStatus(snap), "statusText": StatusLine(snap), "reason": reasonKey(snap.Reason), "reasonText": reasonText(snap.Reason),
 		"graceLeft": int(snap.GraceLeft.Seconds()), "paused": snap.Paused(), "pausedUntil": pausedUntil,
 		"ip": snap.IP, "country": countryOf(snap.Country), "ip6": snap.IP6, "country6": countryOf(snap.Country6),
@@ -376,6 +385,8 @@ func (s *Server) apply(a action) error {
 		return app.OpenFile(app.LogPath())
 	case "report":
 		return app.OpenURL(app.ReportURL(s.Version))
+	case "happ_routing":
+		return app.OpenURL("happ://routing/onadd/" + base64.StdEncoding.EncodeToString(happProfile))
 	case "open_url":
 		if a.Value == app.RepoURL || a.Value == app.UpstreamURL || strings.HasPrefix(a.Value, app.RepoURL+"/") {
 			return app.OpenURL(a.Value)

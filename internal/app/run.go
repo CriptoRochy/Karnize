@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/config"
+	"github.com/CriptoRochy/Karnize/internal/deviceroute"
 	"github.com/CriptoRochy/Karnize/internal/guard"
 	"github.com/CriptoRochy/Karnize/internal/netwatch"
 	"github.com/CriptoRochy/Karnize/internal/procs"
@@ -168,7 +169,14 @@ func (r *Runner) Run() {
 	defer cp.Stop()
 	defer r.G.Shutdown()
 	changes := netwatch.Changes(r.ctx)
+	netwatch.WatchIPConfig(r.ctx, func() { r.G.CheckNow(time.Now()) })
 	last := time.Now()
+	updateMode := func(now time.Time) {
+		if active, err := deviceroute.Running(); err == nil {
+			r.G.SetDeviceRouting(now, active)
+		}
+	}
+	updateMode(last)
 	r.G.Step(last)
 	for {
 		select {
@@ -187,6 +195,7 @@ func (r *Runner) Run() {
 		case res := <-r.results:
 			r.G.HandleProbe(time.Now(), res)
 		case now := <-cp.C:
+			updateMode(now)
 			r.reloadIfEdited(now)
 		}
 	}

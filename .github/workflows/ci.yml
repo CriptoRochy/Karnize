@@ -41,3 +41,12 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then dist/Karnize.app/Contents/MacOS/karnize version
           elif [ "$RUNNER_OS" = "Windows" ]; then ./karnize.exe version
           else ./karnize version; fi
+
+      - name: Windows device router package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Karnize-Windows-x64
+          path: |
+            karnize.exe
+            scripts/device-router.ps1

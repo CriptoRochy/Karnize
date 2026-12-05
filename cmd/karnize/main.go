@@ -24,6 +24,7 @@ import (
 
 	"github.com/CriptoRochy/Karnize/internal/app"
 	"github.com/CriptoRochy/Karnize/internal/config"
+	"github.com/CriptoRochy/Karnize/internal/deviceroute"
 	"github.com/CriptoRochy/Karnize/internal/guard"
 	"github.com/CriptoRochy/Karnize/internal/netwatch"
 	"github.com/CriptoRochy/Karnize/internal/procs"
@@ -141,6 +142,9 @@ func fatal(err error) {
 }
 
 func cli(args []string) error {
+	if args[0] == "router" {
+		return deviceroute.Run(args[1:])
+	}
 	// Read, never create: the first start of the app itself must see a missing
 	// config, that's how it knows to turn on autostart and allow the current IP.
 	cfg := config.Default()
@@ -187,6 +191,7 @@ const usage = `Karnize - kill switch for apps: freezes them when your network or
   karnize allow           allow the current IP
   karnize allow 1.2.3.4   allow an IP or a subnet (1.2.3.0/24)
   karnize allow NL        allow a country
+  karnize router check|service|unlock  Windows device routing
   karnize config          print the config file path
   karnize autostart on|off
   karnize panel           open the Karnize panel
