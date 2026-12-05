@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -120,5 +121,17 @@ func TestFreezeWithNoAppRunningIsNotCounted(t *testing.T) {
 	c := h.g.Snapshot(h.now).Counters
 	if c.Freezes != 0 || c.Blocks != 0 {
 		t.Fatalf("counted a freeze with no app running: %+v", c)
+	}
+}
+
+func TestServiceRouteSurvivesIPProbeFailure(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	h.step(0)
+	h.probeFull(ProbeResult{Err: errors.New("IP probes failed"), Routes: claudeRoutes(vpnIP, "DE")})
+	h.want(OK)
+	h.probeFull(ProbeResult{Err: errors.New("IP probes failed"), Routes: claudeRoutes(directIP, "RU")})
+	h.want(Suspect)
+	if got := h.g.Snapshot(h.now).Reason; got != IPNotAllowed {
+		t.Fatalf("reason = %v, want disallowed service route", got)
 	}
 }

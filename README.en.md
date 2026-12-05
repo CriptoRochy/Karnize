@@ -6,7 +6,6 @@
 
 <p align="center"><a href="README.md">Русский</a></p>
 
-> Karnize is a free fork of [Kordon 1.2.2](https://github.com/ef1m03/kordon/tree/v1.2.2) (© Efimov Dev), licensed under GPL-3.0. It is not Kordon and not an official Kordon build. What changed: [CHANGELOG](CHANGELOG.md).
 
 ## How it works
 
@@ -36,6 +35,16 @@ The installers take the files from the [latest release](https://github.com/Cript
 
 `config.yaml` in `%APPDATA%\Karnize`, `~/Library/Application Support/Karnize` or `~/.config/karnize`. It is commented and reloaded on the fly. New in Karnize: `route_check` and a per-app `route:` for custom apps.
 
+## Happ Desktop
+
+On Windows enable **Connect Happ when Karnize starts** and **Start at login**. Configure your server and per-app list once in Happ. At subsequent logins Karnize loads its configuration and requests a connection using `happ://open`. The corresponding YAML setting is `happ_connect_on_start: true`.
+
+Enter the local SOCKS5 or HTTP address from your Happ profile under **Settings → Happ proxy**. For example, enter `socks5://127.0.0.1:10808` with the port configured in Happ. The overview displays the results of HTTPS probes through that proxy and their observed egress addresses. Probes continue after Happ restarts. An absent response may reflect the proxy, route, or probe service.
+
+**Happ routing** exports an import link with exact domains or patterns such as `*.example.com`. Open the link in Happ and activate the imported profile there. Happ applies the rules to traffic it handles. Monitoring the proxy is independent of Karnize's existing process protection.
+
+[Happ Desktop 4.8.3](https://github.com/Happ-proxy/happ-desktop/releases/tag/4.8.3) · [Happ profile format](https://github.com/Happ-proxy/routing_generator)
+
 ## Build from source
 
 Go 1.26+:
@@ -48,4 +57,4 @@ CGO_ENABLED=0 GOOS=windows go build -trimpath -ldflags "-H windowsgui" -o karniz
 
 ## License
 
-[GPL-3.0](LICENSE). Based on Kordon 1.2.2 © 2026 Efimov Dev, see [NOTICE](NOTICE).
+[GPL-3.0](LICENSE). See [NOTICE](NOTICE) for attribution.

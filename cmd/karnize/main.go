@@ -43,7 +43,7 @@ func main() {
 		}
 		return
 	}
-	run(true)
+	run(true, false)
 }
 
 func setupLang(cfg *config.Config) {
@@ -51,7 +51,7 @@ func setupLang(cfg *config.Config) {
 	config.CommentLang = ui.Lang
 }
 
-func run(tray bool) {
+func run(tray, showPanel bool) {
 	if err := os.MkdirAll(app.Dir(), 0o755); err != nil {
 		fatal(err)
 	}
@@ -69,6 +69,10 @@ func run(tray bool) {
 		}
 	}
 	if !ok {
+		if showPanel {
+			ui.OpenPanel()
+			return
+		}
 		if data, err := os.ReadFile(app.ConfigPath()); err == nil {
 			if c, err := config.Parse(data); err == nil {
 				setupLang(c)
@@ -101,12 +105,16 @@ func run(tray bool) {
 	r.OnConfigError = func(err error) { app.Notify(ui.T("cfg.error.t"), ui.T("cfg.error.b", err)) }
 	stats := app.LoadStats()
 	srv := &ui.Server{G: r.G, Stats: stats, Version: version}
-	if err := srv.Start(ctx); err != nil {
-		app.Logf("panel server: %v", err)
+	panelErr := srv.Start(ctx)
+	if panelErr != nil {
+		app.Logf("panel server: %v", panelErr)
 	}
 
 	done := make(chan struct{})
 	go func() { r.Run(); close(done) }()
+	if cfg.HappConnectOnStart {
+		connectHappOnStart()
+	}
 	stop := func() {
 		cancel()
 		<-done // Run un-freezes everything before returning
@@ -125,8 +133,11 @@ func run(tray bool) {
 		stop()
 		return
 	}
-	t := &ui.Tray{G: r.G, Version: version, OnQuit: stop, UpdateCheck: cfg.UpdateCheck, Stats: stats}
+	t := &ui.Tray{G: r.G, Version: version, OnQuit: stop, Stats: stats}
 	srv.UpdateAvailable, srv.InstallUpdate = t.UpdateAvailable, t.InstallUpdate
+	if showPanel && panelErr == nil {
+		ui.OpenPanel()
+	}
 	go func() {
 		<-sig
 		stop()
@@ -163,8 +174,11 @@ func cli(args []string) error {
 			return errors.New("usage: karnize autostart on|off")
 		}
 		return app.SetAutostart(args[1] == "on")
+	case "--open-panel":
+		run(true, true)
+		return nil
 	case "headless":
-		run(false)
+		run(false, false)
 		return nil
 	case "update":
 		return selfUpdate()
@@ -189,6 +203,7 @@ const usage = `Karnize - kill switch for apps: freezes them when your network or
   karnize allow NL        allow a country
   karnize config          print the config file path
   karnize autostart on|off
+  karnize --open-panel    start Karnize and open its panel
   karnize panel           open the Karnize panel
   karnize update          install the latest version
   karnize headless        run without a tray icon
@@ -203,7 +218,7 @@ func status(cfg *config.Config) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	geo := netwatch.NewGeo()
-	r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false, cfg.Need())
+	r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false)
 	if err != nil {
 		fmt.Println("IP:      -", "(offline)")
 	} else {
@@ -213,7 +228,7 @@ func status(cfg *config.Config) error {
 		}
 	}
 	if cfg.CheckIPv6 {
-		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true, 1); err == nil {
+		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true); err == nil {
 			fmt.Println("IPv6:   ", ui.IPWithCountry(r6.IP, geo.Country(ctx, r6.IP, 4*time.Second)))
 		}
 	}
@@ -253,7 +268,7 @@ func allow(cfg *config.Config, args []string) error {
 	case len(args) == 0:
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false, cfg.Need())
+		r, err := netwatch.PublicIP(ctx, cfg.IPServices, 4*time.Second, false)
 		if err != nil {
 			return errors.New("no internet - nothing to allow")
 		}
@@ -267,7 +282,7 @@ func allow(cfg *config.Config, args []string) error {
 				}
 			}
 		}
-		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true, 1); err == nil && cfg.CheckIPv6 {
+		if r6, err := netwatch.PublicIP(ctx, cfg.IPv6Services, 4*time.Second, true); err == nil && cfg.CheckIPv6 {
 			cfg.Allow.AddIP(r6.IP)
 			what += ", " + r6.IP
 		}

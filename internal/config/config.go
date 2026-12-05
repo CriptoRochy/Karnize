@@ -72,16 +72,23 @@ type Config struct {
 	CloseTimeout          Duration `yaml:"close_timeout"`
 	CheckInterval         Duration `yaml:"check_interval"`
 
-	IPServices    []string `yaml:"ip_services"`
-	MinAgree      int      `yaml:"min_agree"`
-	CheckIPv6     bool     `yaml:"check_ipv6"`
-	RouteCheck    bool     `yaml:"route_check"`
-	DNSCheck      string   `yaml:"dns_check"`
-	IPv6Services  []string `yaml:"ipv6_services"`
-	MenuBar       string   `yaml:"menubar"`
-	UpdateCheck   bool     `yaml:"update_check"`
-	Language      string   `yaml:"language"`
-	Notifications bool     `yaml:"notifications"`
+	IPServices         []string `yaml:"ip_services"`
+	MinAgree           int      `yaml:"min_agree"`
+	CheckIPv6          bool     `yaml:"check_ipv6"`
+	RouteCheck         bool     `yaml:"route_check"`
+	WindowsVPNProfile  string   `yaml:"windows_vpn_profile"`
+	WindowsVPNAllUsers bool     `yaml:"windows_vpn_all_users"`
+	WindowsVPNStart    bool     `yaml:"windows_vpn_start"`
+	WindowsVPNPoll     int      `yaml:"windows_vpn_poll"`
+	HappConnectOnStart bool     `yaml:"happ_connect_on_start"`
+	HappProxy          string   `yaml:"happ_proxy"`
+	DNSCheck           string   `yaml:"dns_check"`
+	IPv6Services       []string `yaml:"ipv6_services"`
+	MenuBar            string   `yaml:"menubar"`
+	AutoUpdate         bool     `yaml:"auto_update"`
+	UpdateCheck        bool     `yaml:"update_check"`
+	Language           string   `yaml:"language"`
+	Notifications      bool     `yaml:"notifications"`
 }
 
 var DefaultIPServices = []string{
@@ -98,6 +105,13 @@ var DefaultIPv6Services = []string{
 	"https://v6.ident.me",
 }
 
+func ValidateVPNProfile(name string) error {
+	if len([]rune(name)) > 256 || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "\x00\r\n") {
+		return errors.New("invalid Windows VPN profile name")
+	}
+	return nil
+}
+
 func Default() *Config {
 	return &Config{
 		Apps:                  []string{"claude"},
@@ -108,6 +122,8 @@ func Default() *Config {
 		CheckInterval:         Duration(5 * time.Second),
 		IPServices:            append([]string(nil), DefaultIPServices...),
 		MinAgree:              2,
+		WindowsVPNPoll:        30,
+		HappProxy:             "socks5://127.0.0.1:10808",
 		CheckIPv6:             true,
 		RouteCheck:            true,
 		DNSCheck:              "warn",
@@ -162,6 +178,17 @@ func (c *Config) normalize() error {
 	}
 	if c.CheckInterval.D() < 3*time.Second {
 		c.CheckInterval = Duration(3 * time.Second)
+	}
+	c.WindowsVPNProfile = strings.TrimSpace(c.WindowsVPNProfile)
+	if err := ValidateVPNProfile(c.WindowsVPNProfile); err != nil {
+		return err
+	}
+	if c.WindowsVPNPoll < 5 || c.WindowsVPNPoll > 600 {
+		return errors.New("windows_vpn_poll: 5–600 s")
+	}
+	c.HappProxy = strings.TrimSpace(c.HappProxy)
+	if _, err := ParseHappProxy(c.HappProxy); err != nil {
+		return err
 	}
 	if len(c.IPServices) == 0 {
 		c.IPServices = append([]string(nil), DefaultIPServices...)

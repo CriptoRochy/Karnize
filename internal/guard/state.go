@@ -27,6 +27,8 @@ const (
 	EvAllowedIP
 	EvAllowedCountry
 	EvDNSLeak // DNS resolver is elsewhere than the VPN (dns_check: warn)
+	EvHappReachable
+	EvHappUnavailable
 	EvTrusted // on a trusted network (or it was just added)
 )
 
@@ -56,33 +58,37 @@ type GroupState struct {
 }
 
 type Snapshot struct {
-	Status          Status // the worst of the groups
-	Reason          Reason
-	IP, Country     string
-	IP6, Country6   string
-	Others          []string // addresses other IP services reported
-	DNS, DNSCountry string
-	DNSLeak         bool
-	Routes          []Route // what the protected services see, if route checks answered
-	NetID           string
-	Network         string // name of the trusted network we're on, if any
-	Offline         bool
-	Checking        bool
-	AllowedNow      bool          // the shared rules allow the current network
-	GraceLeft       time.Duration // shortest time until apps are closed
-	PausedUntil     time.Time     // zero if not paused
-	Running         []procs.Proc  // protected apps' processes right now
-	Frozen          int
-	Groups          []GroupState
-	Counters        Counters
-	Config          *config.Config
-	History         []Event
+	ServiceIPs       map[string]string
+	WindowsVPNStatus string
+	Happ             HappState
+	Status           Status // the worst of the groups
+	Reason           Reason
+	IP, Country      string
+	IP6, Country6    string
+	Others           []string // addresses other IP services reported
+	DNS, DNSCountry  string
+	DNSLeak          bool
+	Routes           []Route // what the protected services see, if route checks answered
+	NetID            string
+	Network          string // name of the trusted network we're on, if any
+	Offline          bool
+	Checking         bool
+	AllowedNow       bool          // the shared rules allow the current network
+	GraceLeft        time.Duration // shortest time until apps are closed
+	PausedUntil      time.Time     // zero if not paused
+	Running          []procs.Proc  // protected apps' processes right now
+	Frozen           int
+	Groups           []GroupState
+	Counters         Counters
+	Config           *config.Config
+	History          []Event
 }
 
 func (g *Guard) snapshot(now time.Time) Snapshot {
 	s := Snapshot{
-		Status: OK,
-		IP:     g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
+		ServiceIPs: g.serviceIPs, Status: OK, WindowsVPNStatus: g.vpnStatus,
+		Happ: g.happ,
+		IP:   g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
 		DNS: g.dns, DNSCountry: g.dnsCC, NetID: g.netID,
 		Offline: g.offline, Checking: g.probing,
 		Routes:   g.routeIPs(),
@@ -127,6 +133,7 @@ func (s Snapshot) Allowed() bool { return s.AllowedNow }
 // key changes whenever something visible in the menu changes (the grace countdown by the second).
 func (s Snapshot) key() string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%v|", s.Config.HappProxy, s.Happ)
 	fmt.Fprintf(&b, "%d|%d|%s|%s|%s|%s|%v|%s|%s|%s|%t|%d|%d|%v|%d|%v|", s.Status, s.Reason, s.IP, s.Country, s.IP6, s.Country6,
 		s.Others, s.DNS, s.DNSCountry, s.Network, s.Offline, int(s.GraceLeft.Seconds()), s.Frozen, s.PausedUntil.Unix(), len(s.Running), s.Routes)
 	for _, gr := range s.Groups {
@@ -134,4 +141,10 @@ func (s Snapshot) key() string {
 	}
 	fmt.Fprintf(&b, "|%v|%v|%v|%v|%v|%s", s.Config.Allow, s.Config.Apps, len(s.Config.CustomApps), s.Config.AppRules, s.Config.TrustedNetworks, s.Config.MenuBar)
 	return b.String()
+}
+
+func (g *Guard) Snapshot(now time.Time) Snapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.snapshot(now)
 }
