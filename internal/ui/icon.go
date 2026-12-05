@@ -159,7 +159,7 @@ func AppIcon(n int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, n, n))
 	fn := float64(n)
 	bg := color.NRGBA{0x0b, 0x3b, 0x3f, 0xff} // deep teal
-	m := fn * 0.09                            // macOS icon grid margin
+	m := fn * 0.035                           // retain a narrow border at taskbar sizes
 	fill(img, bg, func(x, y float64) float64 { return roundRectAlpha(x-m, y-m, fn-2*m, fn-2*m, (fn-2*m)*0.225) })
 	// rect draws an anti-aliased rounded bar given in icon units (0..1).
 	rect := func(x0, y0, w, h float64) func(x, y float64) float64 {
@@ -168,11 +168,11 @@ func AppIcon(n int) *image.NRGBA {
 		}
 	}
 	white := color.NRGBA{0xf1, 0xf5, 0xf9, 0xff}
-	fill(img, white, rect(0.27, 0.46, 0.07, 0.30)) // left post
-	fill(img, white, rect(0.66, 0.46, 0.07, 0.30)) // right post
-	fill(img, white, rect(0.21, 0.50, 0.58, 0.08)) // the bar
-	fill(img, tones[Green], func(x, y float64) float64 {
-		d := math.Hypot(x-fn/2, y-fn*0.34) - fn*0.075
+	fill(img, white, rect(0.24, 0.47, 0.105, 0.31))  // left post
+	fill(img, white, rect(0.655, 0.47, 0.105, 0.31)) // right post
+	fill(img, white, rect(0.16, 0.47, 0.68, 0.115))  // the bar
+	fill(img, color.NRGBA{0x5c, 0xe8, 0x88, 0xff}, func(x, y float64) float64 {
+		d := math.Hypot(x-fn/2, y-fn*0.30) - fn*0.092
 		return math.Min(math.Max(0.5-d, 0), 1)
 	})
 	return img

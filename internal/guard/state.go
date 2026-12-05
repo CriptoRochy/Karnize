@@ -58,6 +58,7 @@ type GroupState struct {
 }
 
 type Snapshot struct {
+	ServiceIPs       map[string]string
 	WindowsVPNStatus string
 	Happ             HappState
 	Status           Status // the worst of the groups
@@ -85,7 +86,7 @@ type Snapshot struct {
 
 func (g *Guard) snapshot(now time.Time) Snapshot {
 	s := Snapshot{
-		Status: OK, WindowsVPNStatus: g.vpnStatus,
+		ServiceIPs: g.serviceIPs, Status: OK, WindowsVPNStatus: g.vpnStatus,
 		Happ: g.happ,
 		IP:   g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
 		DNS: g.dns, DNSCountry: g.dnsCC, NetID: g.netID,

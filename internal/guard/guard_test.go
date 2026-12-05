@@ -235,6 +235,16 @@ func TestOffline(t *testing.T) {
 	h.probe("64.137.54.87", "NL")
 	h.step(time.Second)
 	h.offline()
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("single missed check froze an allowed app")
+	}
+	h.step(FastCheck)
+	h.probe("64.137.54.87", "NL")
+	h.offline()
+	h.want(OK)
+	h.step(FastCheck)
+	h.offline()
 	h.want(Suspect)
 	if s := h.g.Snapshot(h.now); s.Reason != Offline || !s.Offline {
 		t.Fatalf("snapshot %+v", s)

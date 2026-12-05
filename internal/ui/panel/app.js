@@ -10,7 +10,7 @@ const L = {
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
     happ_start: "Подключать Happ при запуске Karnize", happ_start_hint: "Открывает сохранённое подключение Happ. Для запуска при входе в Windows включите автозапуск Karnize ниже.",
-    vpn_name: "Имя профиля из настроек Windows", vpn_scope: "Общий профиль для всех пользователей", vpn_start: "Подключать при запуске Karnize", vpn_poll: "Интервал проверки (5–600 секунд)", vpn_connected: "Подключено", vpn_disconnected: "Отключено", vpn_connecting: "Подключение", vpn_disconnecting: "Отключение", vpn_missing: "Профиль не найден", vpn_unknown: "Статус недоступен", vpn_pending: "Ожидание проверки", vpn_failed: "Попытка подключения не удалась",
+    vpn_name: "Имя профиля из настроек Windows", vpn_scope: "Общий профиль для всех пользователей", vpn_start: "Подключать при запуске Karnize", vpn_poll: "Интервал проверки (5–600 секунд)", vpn_connected: "Подключено", vpn_disconnected: "Нет подключения", vpn_connecting: "Подключение", vpn_disconnecting: "Отключение", vpn_missing: "Профиль не найден", vpn_unknown: "Статус недоступен", vpn_pending: "Ожидание проверки", vpn_failed: "Попытка подключения не удалась",
     happ_proxy: "Прокси Happ", happ_disabled: "Мониторинг выключен", happ_checking: "Ожидаю первую проверку",
     happ_reachable: "Прокси отвечает", happ_unavailable: "Нет ответа через прокси",
     happ_help: "Введите локальный адрес SOCKS5 или HTTP из Happ Desktop. Пустое поле выключает мониторинг.",
@@ -22,7 +22,7 @@ const L = {
     lead_stats: "Сколько раз Karnize вмешивался за последние 14 дней",
     lead_history: "Последние события",
     lead_settings: "Изменения сохраняются сразу",
-    ip: "Внешний IP", ipv6: "IPv6", dns: "DNS", network: "Сеть", none: "нет", offline: "IP-сервисы не ответили", checking: "проверяю…",
+    ip: "IP по данным проверок Karnize", ipv6: "IPv6", dns: "DNS", network: "Сеть", none: "нет", offline: "IP-сервисы не ответили", checking: "проверяю…",
     ipv6_none: "IPv6 нет или он выключен", dns_ok: "та же страна, что у IP", dns_leak: "страна DNS отличается от страны IP",
     h_ok: "Защита включена", h_frozen: "Приложения заморожены", h_blocked: "Приложения закрыты", h_starting: "Проверяю IP…", close_in: "закрою через",
     no_apps: "Защищаемые приложения не запущены", dns_unknown: "не удалось определить",
@@ -231,8 +231,12 @@ function overview() {
   const upd = S.update ? `<div class="banner"><b>${t("update_avail")} ${esc(S.update)}</b><span class="grow"></span><button class="btn primary" data-op="install_update">${t("update_btn")}</button></div>` : "";
   const ipV = S.offline ? t("offline") : S.ip ? esc(S.ip) : t("checking");
   const others = S.others && S.others.length ? `<div class="s">${t("others")}: ${S.others.map(esc).join(", ")}</div>` : "";
+  const sources = S.others?.length ? Object.entries(S.ipServiceResults || {}).map(([service, ip]) => {
+    const host = new URL(service).hostname;
+    return `<div class="s selectable">${esc(host)} → ${esc(ip)}</div>`;
+  }).join("") : "";
   const dnsTile = S.dns
-    ? `<div class="card tile ${S.dnsLeak ? "warn" : ""}"><div class="k">${t("dns")}</div><div class="v">${esc(S.dns)}</div><div class="s">${country(S.dnsCountry)} · ${S.dnsLeak ? t("dns_leak") : t("dns_ok")}</div></div>`
+    ? `<div class="card tile ${S.dnsLeak ? "warn" : ""}"><div class="k">${t("dns")}</div><div class="v">${esc(S.dns)}</div><div class="s">${country(S.dnsCountry)}${S.country?.code && S.dnsCountry?.code ? " · " + t(S.country.code === S.dnsCountry.code ? "dns_ok" : "dns_leak") : ""}</div></div>`
     : `<div class="card tile"><div class="k">${t("dns")}</div><div class="v">-</div><div class="s">${t("dns_unknown")}</div></div>`;
   const netTile = S.network
     ? `<div class="card tile"><div class="k">${t("network")}</div><div class="v">${esc(S.network)}</div><div class="s">${t("trusted_net")}</div></div>`
@@ -247,7 +251,7 @@ function overview() {
     <div class="actions">${heroActions()}</div>${bar}
   </div>
   <div class="grid">
-    <div class="card tile"><div class="k">${t("ip")}</div><div class="v selectable">${ipV}</div><div class="s">${country(S.country)}</div>${others}</div>
+    <div class="card tile"><div class="k">${t("ip")}</div><div class="v selectable">${ipV}</div><div class="s">${country(S.country)}</div>${others}${sources}</div>
     <div class="card tile ${S.reason === "v6" ? "warn" : ""}"><div class="k">${t("ipv6")}</div><div class="v selectable">${S.ip6 ? esc(S.ip6) : "-"}</div><div class="s">${S.ip6 ? country(S.country6) : t("ipv6_none")}</div></div>
     ${dnsTile}
     ${netTile}

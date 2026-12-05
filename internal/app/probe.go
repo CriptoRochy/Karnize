@@ -37,6 +37,7 @@ func (r *Runner) collectProbe(ctx context.Context, c *config.Config) guard.Probe
 	wg.Go(func() {
 		var v4 netwatch.IPResult
 		v4, res.Err = netwatch.PublicIP(ctx, c.IPServices, httpTimeout, false)
+		res.ServiceIPs = v4.ServiceIPs
 		res.IP, res.Votes, res.Others, res.Responses = v4.IP, v4.Votes, v4.Others, v4.Responses
 		res.OtherCountries = make(map[string]string, len(v4.Others))
 		var mu sync.Mutex

@@ -53,10 +53,11 @@ func getText(ctx context.Context, c *http.Client, u string) (string, error) {
 
 // IPResult is what the IP services said.
 type IPResult struct {
-	Responses int      // distinct service URLs that supplied a valid address
-	IP        string   // the address most services agree on
-	Votes     int      // how many services returned it
-	Others    []string // different addresses other services returned: a sign of a leak or a lying service
+	ServiceIPs map[string]string // responding URL to observed exit IP
+	Responses  int               // distinct service URLs that supplied a valid address
+	IP         string            // the address most services agree on
+	Votes      int               // how many services returned it
+	Others     []string          // different addresses other services returned: a sign of a leak or a lying service
 }
 
 // Confirmed reports whether at least need services agree and none disagrees.
@@ -77,7 +78,8 @@ func PublicIP(ctx context.Context, services []string, timeout time.Duration, v6 
 func publicIP(ctx context.Context, c *http.Client, services []string, accept func(netip.Addr) bool) (IPResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	answers := make(chan string, len(services))
+	type answer struct{ service, ip string }
+	answers := make(chan answer, len(services))
 	var wg sync.WaitGroup
 	seen := make(map[string]bool, len(services))
 	for _, s := range services {
@@ -93,16 +95,20 @@ func publicIP(ctx context.Context, c *http.Client, services []string, accept fun
 			if err != nil || perr != nil || a.Is4In6() || !accept(a) {
 				return
 			}
-			answers <- a.String()
+			answers <- answer{u, a.String()}
 		}(s)
 	}
 	go func() { wg.Wait(); close(answers) }()
 
 	votes := map[string]int{}
-	for ip := range answers {
-		votes[ip]++
+	serviceIPs := map[string]string{}
+	for a := range answers {
+		votes[a.ip]++
+		serviceIPs[a.service] = a.ip
 	}
-	return tally(votes)
+	result, err := tally(votes)
+	result.ServiceIPs = serviceIPs
+	return result, err
 }
 
 func tally(votes map[string]int) (IPResult, error) {

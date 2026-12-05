@@ -135,7 +135,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		"status": panelStatus(snap), "statusText": StatusLine(snap), "reason": reasonKey(snap.Reason), "reasonText": reasonText(snap.Reason),
 		"graceLeft": int(snap.GraceLeft.Seconds()), "paused": snap.Paused(), "pausedUntil": pausedUntil,
 		"ip": snap.IP, "country": countryOf(snap.Country), "ip6": snap.IP6, "country6": countryOf(snap.Country6),
-		"traffic": s.traffic.latest.Load(), "happ": snap.Happ, "routes": snap.Routes, "others": snap.Others, "offline": snap.Offline, "allowedNow": snap.AllowedNow,
+		"ipServiceResults": snap.ServiceIPs, "traffic": s.traffic.latest.Load(), "happ": snap.Happ, "routes": snap.Routes, "others": snap.Others, "offline": snap.Offline, "allowedNow": snap.AllowedNow,
 		"dns": snap.DNS, "dnsCountry": countryOf(snap.DNSCountry), "dnsLeak": snap.DNSLeak,
 		"netId": snap.NetID, "network": snap.Network, "trusted": trusted,
 		"apps": panelApps(snap), "allow": ruleOf(cfg.Allow),

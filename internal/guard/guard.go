@@ -65,6 +65,7 @@ const Forever = time.Duration(1<<63 - 1)
 type ProbeResult struct {
 	ID              uint64 // identifies the network check that produced this observation
 	IP, Country     string
+	ServiceIPs      map[string]string
 	Responses       int
 	OtherCountries  map[string]string
 	Votes           int      // how many IP services agreed on IP
@@ -130,6 +131,7 @@ type Guard struct {
 	ip6, cc6       string
 	votes          int
 	responses      int
+	serviceIPs     map[string]string
 	otherCountries map[string]string
 	others         []string
 	dns, dnsCC     string
@@ -308,6 +310,7 @@ func (g *Guard) Step(now time.Time) {
 			// Cached observations and router trust belong to the previous network.
 			g.ip, g.country, g.ip6, g.cc6 = "", "", "", ""
 			g.netID, g.dns, g.dnsCC = "", "", ""
+			g.serviceIPs = nil
 			g.others, g.otherCountries, g.routes = nil, nil, nil
 			g.votes, g.responses, g.offline = 0, 0, false
 			g.emit(now, Event{Kind: EvNetChanged})

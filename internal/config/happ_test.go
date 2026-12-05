@@ -22,3 +22,10 @@ func TestHappProxyConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestHappDefaultForExistingConfigWithoutProxy(t *testing.T) {
+	cfg, err := Parse([]byte("language: ru"))
+	if err != nil || cfg.HappProxy != "socks5://127.0.0.1:10808" {
+		t.Fatalf("missing proxy default: %+v, %v", cfg, err)
+	}
+}

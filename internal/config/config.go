@@ -123,6 +123,7 @@ func Default() *Config {
 		IPServices:            append([]string(nil), DefaultIPServices...),
 		MinAgree:              2,
 		WindowsVPNPoll:        30,
+		HappProxy:             "socks5://127.0.0.1:10808",
 		CheckIPv6:             true,
 		RouteCheck:            true,
 		DNSCheck:              "warn",

@@ -27,19 +27,21 @@ func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 	defer g.publish(now)
 	g.stopProbe()
 
-	if r.NetID != g.netID {
+	sameNetwork := r.NetID == g.netID
+	if !sameNetwork {
 		g.netID = r.NetID
 		if n, ok := g.cfg.Trusted(r.NetID); ok {
 			g.emit(now, Event{Kind: EvTrusted, Network: n.Name})
 		}
 	}
 
+	g.serviceIPs = r.ServiceIPs
 	g.responses = r.Responses
 	g.otherCountries = r.OtherCountries
 	g.ip6, g.cc6 = r.IP6, r.Country6
 	g.dns, g.dnsCC, g.routes = r.DNS, r.DNSCountry, r.Routes
 	if r.Err != nil {
-		g.handleOffline(now)
+		g.handleOffline(now, sameNetwork && g.ip != "" && !g.offline)
 		return
 	}
 
@@ -62,7 +64,7 @@ func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 	g.reevaluateAll(now)
 }
 
-func (g *Guard) handleOffline(now time.Time) {
+func (g *Guard) handleOffline(now time.Time, retryAllowed bool) {
 	if !g.offline {
 		g.emit(now, Event{Kind: EvOffline})
 	}
@@ -74,6 +76,11 @@ func (g *Guard) handleOffline(now time.Time) {
 	for _, gr := range g.groups {
 		if _, _, known := g.assessRoutes(gr, g.allowFor(gr)); known {
 			g.reevaluate(now, gr)
+			continue
+		}
+		// A group that was already allowed on this network can wait for one
+		// fast retry. A second failure has no previous IP and freezes as usual.
+		if retryAllowed && gr.status == OK && !(g.cfg.CheckIPv6 && g.ip6 != "" && !g.allowFor(gr).Matches(g.ip6, g.cc6)) {
 			continue
 		}
 		switch {

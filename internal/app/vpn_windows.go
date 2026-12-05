@@ -33,11 +33,34 @@ func vpnStatus(ctx context.Context, system, profile string, all bool) string {
 	return "unknown"
 }
 
+// Windows signals this auto-reset event on RAS connect and disconnect.
+func vpnChangeEvent() windows.Handle {
+	notify := windows.NewLazySystemDLL("rasapi32.dll").NewProc("RasConnectionNotificationW")
+	if notify.Find() != nil {
+		return 0
+	}
+	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		return 0
+	}
+	const connectionAndDisconnection = 3
+	code, _, _ := notify.Call(^uintptr(0), uintptr(event), connectionAndDisconnection)
+	if code != 0 {
+		windows.CloseHandle(event)
+		return 0
+	}
+	return event
+}
+
 func (r *Runner) watchWindowsVPN() {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		Logf("Windows VPN: %v", err)
 		return
+	}
+	event := vpnChangeEvent()
+	if event != 0 {
+		defer windows.CloseHandle(event)
 	}
 	startup := true
 	var prev string
@@ -47,7 +70,12 @@ func (r *Runner) watchWindowsVPN() {
 	defer ticker.Stop()
 	for {
 		name, all, auto, interval := r.G.VPNSettings()
-		if name != "" && (name != prev || all != prevAll || time.Since(checked) >= time.Duration(interval)*time.Second) {
+		changed := false
+		if event != 0 {
+			result, err := windows.WaitForSingleObject(event, 0)
+			changed = err == nil && result == windows.WAIT_OBJECT_0
+		}
+		if name != "" && (changed || name != prev || all != prevAll || time.Since(checked) >= time.Duration(interval)*time.Second) {
 			status := vpnStatus(r.ctx, system, name, all)
 			current, scope, enabled, _ := r.G.VPNSettings()
 			if startup && auto && enabled && current == name && scope == all && status == "disconnected" {

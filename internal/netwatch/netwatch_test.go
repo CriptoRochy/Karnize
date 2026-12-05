@@ -91,6 +91,9 @@ func TestPublicIPCountsLateDisagreement(t *testing.T) {
 	defer liar.Close()
 
 	r, err := PublicIP(context.Background(), []string{bad.URL, slow.URL, good.URL, good.URL, good2.URL}, 4*time.Second, false)
+	if r.ServiceIPs[slow.URL] != "9.9.9.9" || r.ServiceIPs[good.URL] != "64.137.54.87" || len(r.ServiceIPs) != 3 {
+		t.Fatalf("unexpected service results: %v", r.ServiceIPs)
+	}
 	if err != nil || r.IP != "64.137.54.87" || r.Votes != 2 || r.Confirmed(2) ||
 		len(r.Others) != 1 || r.Others[0] != "9.9.9.9" {
 		t.Fatalf("late disagreement or duplicate vote lost: %+v %v", r, err)
