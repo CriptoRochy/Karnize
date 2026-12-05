@@ -43,7 +43,7 @@ func main() {
 		}
 		return
 	}
-	run(true)
+	run(true, false)
 }
 
 func setupLang(cfg *config.Config) {
@@ -51,7 +51,7 @@ func setupLang(cfg *config.Config) {
 	config.CommentLang = ui.Lang
 }
 
-func run(tray bool) {
+func run(tray, showPanel bool) {
 	if err := os.MkdirAll(app.Dir(), 0o755); err != nil {
 		fatal(err)
 	}
@@ -69,6 +69,10 @@ func run(tray bool) {
 		}
 	}
 	if !ok {
+		if showPanel {
+			ui.OpenPanel()
+			return
+		}
 		if data, err := os.ReadFile(app.ConfigPath()); err == nil {
 			if c, err := config.Parse(data); err == nil {
 				setupLang(c)
@@ -101,8 +105,9 @@ func run(tray bool) {
 	r.OnConfigError = func(err error) { app.Notify(ui.T("cfg.error.t"), ui.T("cfg.error.b", err)) }
 	stats := app.LoadStats()
 	srv := &ui.Server{G: r.G, Stats: stats, Version: version}
-	if err := srv.Start(ctx); err != nil {
-		app.Logf("panel server: %v", err)
+	panelErr := srv.Start(ctx)
+	if panelErr != nil {
+		app.Logf("panel server: %v", panelErr)
 	}
 
 	done := make(chan struct{})
@@ -130,6 +135,9 @@ func run(tray bool) {
 	}
 	t := &ui.Tray{G: r.G, Version: version, OnQuit: stop, Stats: stats}
 	srv.UpdateAvailable, srv.InstallUpdate = t.UpdateAvailable, t.InstallUpdate
+	if showPanel && panelErr == nil {
+		ui.OpenPanel()
+	}
 	go func() {
 		<-sig
 		stop()
@@ -166,8 +174,11 @@ func cli(args []string) error {
 			return errors.New("usage: karnize autostart on|off")
 		}
 		return app.SetAutostart(args[1] == "on")
+	case "--open-panel":
+		run(true, true)
+		return nil
 	case "headless":
-		run(false)
+		run(false, false)
 		return nil
 	case "update":
 		return selfUpdate()
@@ -192,6 +203,7 @@ const usage = `Karnize - kill switch for apps: freezes them when your network or
   karnize allow NL        allow a country
   karnize config          print the config file path
   karnize autostart on|off
+  karnize --open-panel    start Karnize and open its panel
   karnize panel           open the Karnize panel
   karnize update          install the latest version
   karnize headless        run without a tray icon
