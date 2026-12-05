@@ -479,8 +479,13 @@ func (g *Guard) verdict(gr *group) Reason {
 		if !a.Matches(g.ip, g.country) {
 			return IPNotAllowed
 		}
-		if g.votes < g.cfg.Need() || len(g.others) > 0 {
+		if g.votes < g.cfg.Need() {
 			return Unconfirmed
+		}
+		for _, ip := range g.others {
+			if !a.Matches(ip, "") {
+				return Unconfirmed
+			}
 		}
 	}
 	if g.cfg.CheckIPv6 && g.ip6 != "" && !a.Matches(g.ip6, g.cc6) {

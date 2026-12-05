@@ -542,3 +542,10 @@ func TestRemovingRuleResumesWithNotice(t *testing.T) {
 		t.Fatalf("cursor frozen=%v, resumed event=%v", h.p.frozen[cursor.PID], h.had(EvResumed))
 	}
 }
+
+func TestAgreementWithAdditionalAllowedExit(t *testing.T) {
+	h := newHarness(t, "64.137.54.0/24")
+	h.step(0)
+	h.probeFull(ProbeResult{IP: "64.137.54.87", Votes: 2, Others: []string{"64.137.54.88"}})
+	h.want(OK)
+}
