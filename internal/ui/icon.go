@@ -164,7 +164,8 @@ func AppIcon(n int) *image.NRGBA {
 	// rect draws an anti-aliased rounded bar given in icon units (0..1).
 	rect := func(x0, y0, w, h float64) func(x, y float64) float64 {
 		return func(x, y float64) float64 {
-			return roundRectAlpha(x-x0*fn, y-y0*fn, w*fn, h*fn, math.Min(w, h)*fn/2)
+			width, height := math.Round(w*fn), math.Round(h*fn)
+			return roundRectAlpha(x-math.Round(x0*fn), y-math.Round(y0*fn), width, height, math.Min(width, height)/2)
 		}
 	}
 	white := color.NRGBA{0xf1, 0xf5, 0xf9, 0xff}
@@ -176,4 +177,13 @@ func AppIcon(n int) *image.NRGBA {
 		return math.Min(math.Max(0.5-d, 0), 1)
 	})
 	return img
+}
+
+// TaskbarIcon includes native Windows shell sizes at common display scales.
+func TaskbarIcon() []byte {
+	var images []*image.NRGBA
+	for _, n := range []int{16, 20, 24, 32, 40, 48, 64, 256} {
+		images = append(images, AppIcon(n))
+	}
+	return ICO(images...)
 }

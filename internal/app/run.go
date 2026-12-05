@@ -168,6 +168,7 @@ func (r *Runner) Run() {
 	defer cp.Stop()
 	defer r.G.Shutdown()
 	changes := netwatch.Changes(r.ctx)
+	netwatch.WatchIPConfig(r.ctx, func() { r.G.CheckNow(time.Now()) })
 	last := time.Now()
 	r.G.Step(last)
 	for {

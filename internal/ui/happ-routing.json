@@ -1,0 +1,11 @@
+{
+  "Name": "Karnize RU Direct",
+  "GlobalProxy": "true",
+  "DomainStrategy": "AsIs",
+  "DirectSites": ["domain:ru", "domain:xn--p1ai", "domain:su", "domain:ru.net"],
+  "DirectIp": [],
+  "ProxySites": [],
+  "ProxyIp": [],
+  "BlockSites": [],
+  "BlockIp": []
+}

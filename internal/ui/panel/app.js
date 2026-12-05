@@ -5,6 +5,7 @@
 
 const L = {
   ru: {
+    happ: "Маршрутизация Happ", happ_apply: "Включить профиль в Happ", happ_hint: "Домены .ru, .рф, .su и .ru.net идут напрямую. Остальные — через VPN. Для всех приложений включите TUN в Happ.",
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     history: "История", settings: "Настройки", about: "О программе",
     lead_overview: "Что сейчас с сетью и защищёнными приложениями",
@@ -46,6 +47,7 @@ const L = {
     history_empty: "Пока ничего не случилось", paused_until: "Пауза до", paused_forever: "Пауза до перезапуска",
   },
   en: {
+    happ: "Happ routing", happ_apply: "Activate profile in Happ", happ_hint: "Domains under .ru, .рф, .su and .ru.net connect directly. Other domains use the VPN. Enable TUN in Happ for all applications.",
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     history: "History", settings: "Settings", about: "About",
     lead_overview: "Your network and protected apps right now",
@@ -337,6 +339,7 @@ function settings() {
     ${numSet("check_interval", t("o_interval"), t("o_interval_d"), s.check_interval)}
     ${numSet("min_agree", t("o_agree"), t("o_agree_d"), s.min_agree, "")}
   </div>
+  <h2>${t("happ")}</h2><div class="card pad"><p>${t("happ_hint")}</p><button class="btn" data-op="happ_routing">${t("happ_apply")}</button></div>
   <h2>${t("g_iface")}</h2><div class="card">
     ${selSet("menubar", t("o_menubar"), "", s.menubar, [["ip", t("mb_ip")], ["country", t("mb_country")], ["icon", t("mb_icon")]])}
     ${selSet("language", t("o_lang"), "", s.language, [["auto", t("lang_auto")], ["ru", "Русский"], ["en", "English"]])}

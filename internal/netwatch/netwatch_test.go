@@ -147,3 +147,16 @@ func TestPublicIPFiltersObservations(t *testing.T) {
 		})
 	}
 }
+
+func TestIPConfigState(t *testing.T) {
+	ru := "IPv4-адрес. . . : 192.168.1.4(Основной)\r\n" +
+		"Локальный IPv6-адрес : fe80::9%7\r\nВременный IPv6-адрес : 2001:db8::1\r\n"
+	en := "Temporary IPv6 Address. . : 2001:db8::2\r\n" +
+		"IPv4 Address. . . : 192.168.1.4\r\nDefault Gateway : 192.168.1.1"
+	if got := ipconfigState(ru); got != "192.168.1.4,ipv6" || got != ipconfigState(en) {
+		t.Fatalf("unexpected address state %q / %q", got, ipconfigState(en))
+	}
+	if got := ipconfigState("Media disconnected\r\nAutoconfiguration IPv4 Address: 169.254.1.1"); got != "" {
+		t.Fatalf("disconnected state %q", got)
+	}
+}
