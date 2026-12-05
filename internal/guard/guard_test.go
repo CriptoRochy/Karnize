@@ -549,3 +549,20 @@ func TestAgreementWithAdditionalAllowedExit(t *testing.T) {
 	h.probeFull(ProbeResult{IP: "64.137.54.87", Votes: 2, Others: []string{"64.137.54.88"}})
 	h.want(OK)
 }
+
+func TestDeviceRoutingKeepsAppsOpenAcrossVPNLoss(t *testing.T) {
+	h := newHarness(t, "64.137.54.87")
+	h.step(0)
+	h.probe("95.24.1.1", "RU")
+	h.want(Suspect)
+	h.g.SetDeviceRouting(h.now, true)
+	h.want(OK)
+	h.probeFull(ProbeResult{Err: errors.New("VPN down")})
+	h.step(time.Minute)
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("device routing suspended the app")
+	}
+	h.g.SetDeviceRouting(h.now, false)
+	h.want(Suspect)
+}

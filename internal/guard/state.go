@@ -56,6 +56,7 @@ type GroupState struct {
 }
 
 type Snapshot struct {
+	DeviceRouted    bool
 	Status          Status // the worst of the groups
 	Reason          Reason
 	IP, Country     string
@@ -81,8 +82,8 @@ type Snapshot struct {
 
 func (g *Guard) snapshot(now time.Time) Snapshot {
 	s := Snapshot{
-		Status: OK,
-		IP:     g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
+		Status: OK, DeviceRouted: g.deviceRouted,
+		IP: g.ip, Country: g.country, IP6: g.ip6, Country6: g.cc6, Others: append([]string(nil), g.others...),
 		DNS: g.dns, DNSCountry: g.dnsCC, NetID: g.netID,
 		Offline: g.offline, Checking: g.probing,
 		Routes:   g.routeIPs(),
@@ -133,5 +134,6 @@ func (s Snapshot) key() string {
 		fmt.Fprintf(&b, "%d%d%d%v;", gr.Status, gr.Reason, int(gr.GraceLeft.Seconds()), gr.Running)
 	}
 	fmt.Fprintf(&b, "|%v|%v|%v|%v|%v|%s", s.Config.Allow, s.Config.Apps, len(s.Config.CustomApps), s.Config.AppRules, s.Config.TrustedNetworks, s.Config.MenuBar)
+	fmt.Fprintf(&b, "|%t", s.DeviceRouted)
 	return b.String()
 }
