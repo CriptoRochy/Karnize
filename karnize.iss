@@ -1,35 +1,19 @@
 #define AppName "Karnize"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
 #define AppPublisher "CriptoRochy"
 #define AppURL "https://github.com/CriptoRochy/Karnize"
 
-; Override these paths if the compiled executables are elsewhere.
-; #define X64Exe "C:\build\karnize.exe"
-; #define Arm64Exe "C:\build\karnize-windows-arm64.exe"
-
 #ifndef X64Exe
-  #if FileExists(SourcePath + "dist\karnize-windows-amd64.exe")
-    #define X64Exe SourcePath + "dist\karnize-windows-amd64.exe"
-  #elif FileExists(SourcePath + "karnize-windows-amd64.exe")
-    #define X64Exe SourcePath + "karnize-windows-amd64.exe"
-  #elif FileExists(SourcePath + "karnize.exe")
+  #ifndef Arm64Exe
     #define X64Exe SourcePath + "karnize.exe"
-  #elif FileExists(SourcePath + "dist\karnize.exe")
-    #define X64Exe SourcePath + "dist\karnize.exe"
-  #endif
-#endif
-
-#ifndef Arm64Exe
-  #if FileExists(SourcePath + "dist\karnize-windows-arm64.exe")
-    #define Arm64Exe SourcePath + "dist\karnize-windows-arm64.exe"
-  #elif FileExists(SourcePath + "karnize-windows-arm64.exe")
-    #define Arm64Exe SourcePath + "karnize-windows-arm64.exe"
   #endif
 #endif
 
 #ifdef X64Exe
   #if !FileExists(X64Exe)
-    #error X64Exe must point to a compiled Windows x64 executable.
+    #error Build karnize.exe beside this script or pass an explicit X64Exe path.
   #endif
   #ifdef Arm64Exe
     #define AppArchitectures "x64compatible or arm64"
