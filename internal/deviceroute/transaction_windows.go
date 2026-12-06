@@ -84,6 +84,10 @@ func wfpCall(name string, args ...uintptr) error {
 // basePolicy commits all boot-time and persistent rules together. The same
 // operation with commit=false validates the configuration without installing it.
 func basePolicy(layer wf.SublayerID, install, commit bool) error {
+	return basePolicyWithRules(layer, policyFilters(layer), install, commit)
+}
+
+func basePolicyWithRules(layer wf.SublayerID, rules []nativeFilter, install, commit bool) error {
 	var engine windows.Handle
 	if err := wfpCall("FwpmEngineOpen0", 0, 10, 0, 0, uintptr(unsafe.Pointer(&engine))); err != nil {
 		return err
@@ -94,6 +98,10 @@ func basePolicy(layer wf.SublayerID, install, commit bool) error {
 	}
 	defer wfpCall("FwpmTransactionAbort0", uintptr(engine))
 
+	return applyPolicyRules(engine, layer, rules, install, commit)
+}
+
+func policyFilters(layer wf.SublayerID) []nativeFilter {
 	name := windows.StringToUTF16Ptr("Karnize device policy")
 	var rules []nativeFilter
 	for i, l := range layers {
@@ -103,6 +111,12 @@ func basePolicy(layer wf.SublayerID, install, commit bool) error {
 	for i, l := range []wf.LayerID{wf.LayerOutboundIPPacketV4, wf.LayerOutboundIPPacketV6} {
 		rules = append(rules, nativeFilter{Key: policyID(layer, len(layers)+i+1), Display: displayData{Name: name}, Flags: filterBootTime | clearActionRight, Layer: l, Sublayer: layer, Action: filterAction{Type: wf.ActionBlock}})
 	}
+
+	return rules
+}
+
+func applyPolicyRules(engine windows.Handle, layer wf.SublayerID, rules []nativeFilter, install, commit bool) error {
+	name := windows.StringToUTF16Ptr("Karnize device policy")
 
 	switch {
 	case install:

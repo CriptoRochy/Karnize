@@ -5,8 +5,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -112,5 +114,66 @@ func TestBasePolicyPreflightLeavesNoFilters(t *testing.T) {
 	}
 	if err := basePolicy(layer, false, true); err != nil {
 		t.Fatalf("idempotent removal after abort: %v", err)
+	}
+}
+
+func TestBasePolicyRecoveryRemovesCommittedRules(t *testing.T) {
+	s, err := wf.New(nil)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Skip("administrator access required for WFP")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id, err := windows.GenerateGUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer := wf.SublayerID(id)
+	rules := policyFilters(layer)
+	// Test the real rule lifetimes and transaction APIs using only addresses
+	// reserved for documentation. These filters cannot cut CI connectivity.
+	ipv4 := filterCondition{Field: wf.FieldIPRemoteAddress, Value: filterValue{Type: 3, Value: 0xc0000201}}
+	ipv6Address := netip.MustParseAddr("2001:db8::1").As16()
+	ipv6 := filterCondition{Field: wf.FieldIPRemoteAddress, Value: filterValue{Type: 11, Value: uintptr(unsafe.Pointer(&ipv6Address))}}
+	for i := range rules {
+		rules[i].ConditionCount = 1
+		rules[i].Conditions = &ipv4
+		if i%2 == 1 {
+			rules[i].Conditions = &ipv6
+		}
+	}
+	t.Cleanup(func() {
+		if err := basePolicy(layer, false, true); err != nil {
+			t.Error(err)
+		}
+	})
+	err = basePolicyWithRules(layer, rules, true, true)
+	runtime.KeepAlive(&ipv6Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sublayerExists := func() bool {
+		t.Helper()
+		all, err := s.Sublayers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, candidate := range all {
+			if candidate.ID == layer {
+				return true
+			}
+		}
+		return false
+	}
+	if !sublayerExists() {
+		t.Fatal("transaction didn't install its persistent sublayer")
+	}
+	if err := basePolicy(layer, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if sublayerExists() {
+		t.Fatal("recovery left the sublayer or its filters")
 	}
 }

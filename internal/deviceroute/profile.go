@@ -55,8 +55,6 @@ func profile(s Settings, password string) ([]byte, error) {
 		vpn = fields{"type": "socks", "tag": "vpn", "version": "5", "server": addr.Addr().String(), "server_port": addr.Port()}
 		// The core may only establish the encrypted carrier to the pinned peer.
 		rules = append(rules, fields{"process_path": s.Core, "ip_cidr": netip.PrefixFrom(endpoint, endpoint.BitLen()).String(), "outbound": "physical"}, fields{"process_path": s.Core, "action": "reject"})
-	} else if s.Core != "" {
-		return nil, errors.New("proxy_executable is only used with socks")
 	}
 	rules = append(rules, fields{"port": 53, "action": "hijack-dns"})
 	dnsRules := []fields{{"query_type": []string{"A", "AAAA"}, "server": "names"}, {"query_type": []string{"HTTPS", "SVCB"}, "action": "predefined", "rcode": "NOERROR"}}

@@ -61,7 +61,7 @@ func permitCarrier(s *wf.Session, c Settings, engine string, physical uint64) er
 		return err
 	}
 	carriers := []string{host, "system"}
-	if c.SOCKS != "" {
+	if c.Core != "" {
 		core, err := applicationID(c.Core)
 		if err != nil {
 			return err
@@ -87,7 +87,7 @@ func permitCarrier(s *wf.Session, c Settings, engine string, physical uint64) er
 			continue
 		}
 		ports := []uint16{c.PeerPort}
-		if c.SOCKS == "" && c.PeerProtocol == 17 && (c.PeerPort == 500 || c.PeerPort == 4500) {
+		if c.Core == "" && c.PeerProtocol == 17 && (c.PeerPort == 500 || c.PeerPort == 4500) {
 			ports = []uint16{500, 4500}
 		}
 		for _, id := range carriers {

@@ -46,7 +46,7 @@ func Run(args []string) error {
 		if _, err := applicationID(filepath.Join(dir, "sing-box.exe")); err != nil {
 			return err
 		}
-		if c.SOCKS != "" {
+		if c.Core != "" {
 			if _, err := applicationID(c.Core); err != nil {
 				return err
 			}
@@ -87,7 +87,7 @@ func load(dir, password string) (Settings, []byte, error) {
 	if err = json.Unmarshal(data, &c); err != nil {
 		return c, nil, err
 	}
-	if c.SOCKS != "" && !filepath.IsAbs(c.Core) {
+	if c.Core != "" && !filepath.IsAbs(c.Core) {
 		return c, nil, errors.New("proxy_executable must be an absolute path")
 	}
 	if (c.PeerProtocol != 6 && c.PeerProtocol != 17) || c.PeerPort == 0 {
