@@ -21,6 +21,18 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - name: Prepare Windows routing engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sing-box.zip'
+          $package = 'sing-box-1.12.12-windows-amd64'
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v1.12.12/$package.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '352c69526b76cd199539c0e02b4042d1acc109cde3a0a671a40af4e24290faa4') { throw 'Unexpected sing-box checksum' }
+          Expand-Archive $archive $env:RUNNER_TEMP
+          Copy-Item "$env:RUNNER_TEMP/$package/sing-box.exe" .
+          Copy-Item "$env:RUNNER_TEMP/$package/LICENSE" LICENSE-sing-box
+          "KARNIZE_TEST_SING_BOX=$pwd/sing-box.exe" >> $env:GITHUB_ENV
       - name: Vet
         run: go vet ./...
       # Includes TestRealProcess: freezes, resumes and closes a real process on each OS.
@@ -39,7 +51,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then ./scripts/build-mac.sh
-          elif [ "$RUNNER_OS" = "Windows" ]; then go build -ldflags "-H windowsgui" -o karnize.exe ./cmd/karnize
+          elif [ "$RUNNER_OS" = "Windows" ]; then bash scripts/build-windows.sh && cp dist/karnize-windows-amd64.exe karnize.exe
           else CGO_ENABLED=0 go build -o karnize ./cmd/karnize; fi
       - name: Smoke
         shell: bash
@@ -56,3 +68,7 @@ jobs:
           path: |
             karnize.exe
             scripts/device-router.ps1
+            sing-box.exe
+            LICENSE-sing-box
+            LICENSE
+            README.md
