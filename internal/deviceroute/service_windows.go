@@ -40,7 +40,7 @@ func Run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := physicalInterface(c.Physical); !ok {
+		if row, ok := physicalInterface(c.Physical); !ok || row.OperStatus != 1 {
 			return errors.New("select an active Ethernet or Wi-Fi interface")
 		}
 		if _, err := applicationID(filepath.Join(dir, "sing-box.exe")); err != nil {
@@ -235,7 +235,7 @@ func (s service) run(ctx context.Context, log *os.File, ready chan struct{}) err
 		case <-poll.C:
 			if ready != nil {
 				row, ok := interfaceRow(tunName)
-				if !ok {
+				if !ok || row.OperStatus != 1 {
 					continue
 				}
 				for _, layer := range layers {
@@ -258,7 +258,7 @@ func (s service) run(ctx context.Context, log *os.File, ready chan struct{}) err
 				continue
 			}
 			row, ok := interfaceRow(c.VPN)
-			if !ok || row.InterfaceAndOperStatusFlags&1 != 0 {
+			if !ok || row.OperStatus != 1 || row.InterfaceAndOperStatusFlags&1 != 0 {
 				stopBackend()
 				continue
 			}
@@ -312,7 +312,7 @@ func interfaceRow(name string) (windows.MibIfRow2, bool) {
 	}
 	row.InterfaceIndex = uint32(nic.Index)
 	err = windows.GetIfEntry2Ex(0, &row)
-	return row, err == nil && row.OperStatus == 1
+	return row, err == nil
 }
 
 type child struct {

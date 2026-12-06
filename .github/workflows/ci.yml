@@ -76,6 +76,14 @@ jobs:
           if ((Get-FileHash "$target/Karnize-dev.exe").Hash -ne (Get-FileHash 'dist/karnize-windows-amd64.exe').Hash) {
             throw 'The installed executable differs from the current build'
           }
+          $uninstaller = Start-Process "$target/unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($uninstaller.ExitCode -ne 0 -or (Test-Path "$target/Karnize-dev.exe")) { throw 'Uninstall smoke test failed' }
+          foreach ($script in Get-ChildItem scripts -Filter '*router*.ps1') {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors) { throw ($parseErrors | Out-String) }
+          }
           go build -trimpath -o dist/Karnize-Recover.exe ./tools/router-recovery
           if ($LASTEXITCODE -ne 0) { throw 'Recovery utility build failed' }
 
@@ -85,7 +93,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
-          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1 dist/system-router
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1 dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
 

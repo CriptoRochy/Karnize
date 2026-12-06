@@ -47,16 +47,9 @@ function Start-Router {
 }
 
 function Remove-Router {
-    if (Get-Service $name -ErrorAction SilentlyContinue) {
-        Assert-OwnedService
-        Stop-Router
-    }
+    if (Get-Service $name -ErrorAction SilentlyContinue) { Assert-OwnedService }
     $tool = if (Test-Path -LiteralPath $installedRecovery) { $installedRecovery } else { $Recovery }
-    Invoke-CheckedProcess $tool '--apply'
-    if (Get-Service $name -ErrorAction SilentlyContinue) {
-        & sc.exe delete $name
-        if ($LASTEXITCODE -ne 0) { throw 'Could not remove the Karnize service registration' }
-    }
+    Invoke-CheckedProcess $tool '--remove-system-router'
 }
 
 if ($Disable) {

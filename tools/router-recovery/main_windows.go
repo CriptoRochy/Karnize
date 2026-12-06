@@ -20,23 +20,28 @@ import (
 var legacyLayer = wf.SublayerID{Data1: 0x5ca7a226, Data2: 0xe524, Data3: 0x434d, Data4: [8]byte{0xa4, 0x33, 0x72, 0x87, 0x86, 0xc3, 0x96, 0x91}}
 
 func main() {
-	if len(os.Args) != 2 || os.Args[1] != "--apply" {
+	apply := len(os.Args) == 2 && os.Args[1] == "--apply"
+	remove := len(os.Args) == 2 && os.Args[1] == "--remove-system-router"
+	if !apply && !remove {
 		fmt.Println("This disables Karnize system routing and removes its blocking filters. Traffic can then use ordinary network routes.")
 		fmt.Println("To proceed, run Karnize-Recover.exe --apply in an administrator terminal.")
 		return
 	}
-	if err := recoverNetwork(); err != nil {
+	if err := recoverNetwork(remove); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	fmt.Println("Karnize routing filters removed.")
 }
 
-func recoverNetwork() error {
-	if err := stopRouter("KarnizeRouter", "Karnize Device Router", "karnize.exe"); err != nil {
+func recoverNetwork(remove bool) error {
+	if remove {
+		return stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe", true)
+	}
+	if err := stopRouter("KarnizeRouter", "Karnize Device Router", "karnize.exe", false); err != nil {
 		return fmt.Errorf("disable router: %w", err)
 	}
-	if err := stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe"); err != nil {
+	if err := stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe", false); err != nil {
 		return fmt.Errorf("disable system router: %w", err)
 	}
 	if err := deviceroute.Unlock(); err != nil {
@@ -65,7 +70,7 @@ func removeRules(session *wf.Session, layer wf.SublayerID) error {
 	return errors.Join(failures...)
 }
 
-func stopRouter(name, directory, executable string) error {
+func stopRouter(name, directory, executable string, remove bool) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -73,6 +78,9 @@ func stopRouter(name, directory, executable string) error {
 	defer manager.Disconnect()
 	service, err := manager.OpenService(name)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		if remove {
+			return deviceroute.Unlock()
+		}
 		return nil
 	}
 	if err != nil {
@@ -102,6 +110,12 @@ func stopRouter(name, directory, executable string) error {
 			return err
 		}
 		if status.State == svc.Stopped {
+			if remove {
+				if err := deviceroute.Unlock(); err != nil {
+					return err
+				}
+				return service.Delete()
+			}
 			return nil
 		}
 		if status.State == svc.Running {

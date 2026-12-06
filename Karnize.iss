@@ -49,3 +49,35 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-panel"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: postinstall nowait skipifsilent
+
+[Code]
+function InitializeUninstall(): Boolean;
+var
+  QueryResult, RecoveryResult: Integer;
+  Recovery: String;
+begin
+  Result := False;
+  if not Exec(ExpandConstant('{sys}\sc.exe'), 'query KarnizeDeviceRouter',
+    '', SW_HIDE, ewWaitUntilTerminated, QueryResult) then
+    Exit;
+  if QueryResult = 1060 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if QueryResult <> 0 then
+    Exit;
+
+  if SuppressibleMsgBox('Remove Karnize system routing and restore ordinary network routes?',
+    mbConfirmation, MB_YESNO, IDNO) <> IDYES then
+    Exit;
+
+  Recovery := ExpandConstant('{commonpf64}\Karnize System Router\Karnize-Recover.exe');
+  if FileExists(Recovery) and
+    ShellExec('runas', Recovery, '--remove-system-router', '',
+      SW_SHOWNORMAL, ewWaitUntilTerminated, RecoveryResult) and (RecoveryResult = 0) then
+    Result := True
+  else
+    SuppressibleMsgBox('Run system-router.ps1 -Disable in an administrator terminal before uninstalling.',
+      mbError, MB_OK, IDOK);
+end;
