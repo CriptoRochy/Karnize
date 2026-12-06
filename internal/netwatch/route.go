@@ -49,7 +49,7 @@ func parseTrace(body string) (Route, error) {
 func Trace(ctx context.Context, u string, timeout time.Duration) (Route, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	c := client(SystemProxy(), timeout, "tcp4")
+	c := client(timeout, "tcp4")
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return Route{}, err

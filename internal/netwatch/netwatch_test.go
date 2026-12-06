@@ -69,11 +69,11 @@ func TestParseWinProxy(t *testing.T) {
 	}
 }
 
-func TestPublicIPFirstValidWins(t *testing.T) {
+func TestPublicIPIncludesLateDisagreement(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>nope") }))
 	defer bad.Close()
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(2 * time.Second)
+		time.Sleep(650 * time.Millisecond)
 		fmt.Fprint(w, "9.9.9.9")
 	}))
 	defer slow.Close()
@@ -90,13 +90,9 @@ func TestPublicIPFirstValidWins(t *testing.T) {
 	liar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "95.24.1.1") }))
 	defer liar.Close()
 
-	start := time.Now()
 	r, err := PublicIP(context.Background(), []string{bad.URL, slow.URL, good.URL, good2.URL}, 4*time.Second, false, 2)
-	if err != nil || r.IP != "64.137.54.87" || !r.Confirmed(2) {
+	if err != nil || r.IP != "64.137.54.87" || r.Confirmed(2) || len(r.Others) != 1 || r.Others[0] != "9.9.9.9" {
 		t.Fatalf("got %+v %v", r, err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatal("waited for the slow service")
 	}
 	// One honest service and one disagreeing: not confirmed.
 	r, err = PublicIP(context.Background(), []string{good.URL, liar.URL}, 2*time.Second, false, 2)
@@ -132,4 +128,35 @@ func TestNormMAC(t *testing.T) {
 // TestNetworkIDLive only checks that it doesn't crash; CI runners may have no ARP entry.
 func TestNetworkIDLive(t *testing.T) {
 	t.Logf("network id: %q, dns resolver: %q", NetworkID(), DNSResolver(context.Background()))
+}
+
+func TestPublicIPFiltersObservations(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{"10.0.0.1", ""}, {"127.0.0.1", ""}, {"100.64.5.1", ""},
+		{"::ffff:8.8.8.8", "8.8.8.8"},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			r, err := PublicIP(context.Background(), []string{server.URL, server.URL}, time.Second, false, 2)
+			if r.IP != tc.want || (err == nil) != (tc.want != "") || r.Votes > 1 {
+				t.Fatalf("got %+v, %v", r, err)
+			}
+		})
+	}
+}
+
+func TestIPConfigState(t *testing.T) {
+	ru := "IPv4-адрес. . . : 192.168.1.4(Основной)\r\n" +
+		"Локальный IPv6-адрес : fe80::9%7\r\nВременный IPv6-адрес : 2001:db8::1\r\n"
+	en := "Temporary IPv6 Address. . : 2001:db8::2\r\n" +
+		"IPv4 Address. . . : 192.168.1.4\r\nDefault Gateway : 192.168.1.1"
+	if got := ipconfigState(ru); got != "192.168.1.4,ipv6" || got != ipconfigState(en) {
+		t.Fatalf("unexpected address state %q / %q", got, ipconfigState(en))
+	}
+	if got := ipconfigState("Media disconnected\r\nAutoconfiguration IPv4 Address: 169.254.1.1"); got != "" {
+		t.Fatalf("disconnected state %q", got)
+	}
 }

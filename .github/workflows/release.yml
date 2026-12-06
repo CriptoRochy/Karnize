@@ -79,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp scripts/install.sh scripts/install.ps1 dist/
+          cp scripts/install.sh scripts/install.ps1 scripts/device-router.ps1 dist/
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ./scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --title "Karnize ${GITHUB_REF_NAME}" --notes-file notes.md

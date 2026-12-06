@@ -137,6 +137,7 @@ type Guard struct {
 	nextCheck    time.Time
 	probing      bool
 	probeStarted time.Time
+	deviceRouted bool
 	pausedUntil  time.Time
 	recovered    bool
 	lastStep     time.Time
@@ -302,7 +303,7 @@ func (g *Guard) Step(now time.Time) {
 	if fp := g.d.Fingerprint(); fp != g.lastFP {
 		if g.lastFP != "" {
 			g.emit(now, Event{Kind: EvNetChanged})
-			if g.cfg.FreezeOnNetworkChange && !g.paused(now) {
+			if g.cfg.FreezeOnNetworkChange && !g.deviceRouted && !g.paused(now) {
 				for _, gr := range g.groups {
 					if gr.status == OK {
 						g.toSuspect(now, gr, NetChanged)
@@ -360,7 +361,7 @@ func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 		g.offline, g.ip, g.country, g.ip6, g.cc6, g.votes, g.others = true, "", "", "", "", 0, nil
 		g.dns, g.dnsCC, g.routes = "", "", nil
 		g.nextCheck = now.Add(FastCheck)
-		if g.paused(now) {
+		if g.deviceRouted || g.paused(now) {
 			return
 		}
 		for _, gr := range g.groups {
@@ -386,7 +387,7 @@ func (g *Guard) HandleProbe(now time.Time, r ProbeResult) {
 	g.dns, g.dnsCC = r.DNS, r.DNSCountry
 	g.routes = r.Routes
 
-	if g.autoAllow {
+	if g.autoAllow && !g.deviceRouted {
 		g.autoAllow = false
 		if g.cfg.Allow.IsEmpty() {
 			// First run: whatever network the user installed Karnize on is the right one.
@@ -479,8 +480,13 @@ func (g *Guard) verdict(gr *group) Reason {
 		if !a.Matches(g.ip, g.country) {
 			return IPNotAllowed
 		}
-		if g.votes < g.cfg.Need() || len(g.others) > 0 {
+		if g.votes < g.cfg.Need() {
 			return Unconfirmed
+		}
+		for _, ip := range g.others {
+			if !a.Matches(ip, "") {
+				return Unconfirmed
+			}
 		}
 	}
 	if g.cfg.CheckIPv6 && g.ip6 != "" && !a.Matches(g.ip6, g.cc6) {
@@ -511,7 +517,7 @@ func (g *Guard) reevaluateAll(now time.Time) {
 }
 
 func (g *Guard) reevaluate(now time.Time, gr *group) {
-	if g.paused(now) {
+	if g.deviceRouted || g.paused(now) {
 		gr.status, gr.reason = OK, NoReason
 		return
 	}
@@ -681,7 +687,7 @@ func (g *Guard) enforce(now time.Time) {
 }
 
 func (g *Guard) enforceGroup(now time.Time, gr *group) {
-	if g.paused(now) || gr.status == OK {
+	if g.deviceRouted || g.paused(now) || gr.status == OK {
 		g.resume(gr)
 		return
 	}
@@ -901,4 +907,27 @@ func mapValues(m map[int]procs.Proc) []procs.Proc {
 		out = append(out, p)
 	}
 	return out
+}
+
+// SetDeviceRouting hands enforcement to the Windows routing service while it is active.
+func (g *Guard) SetDeviceRouting(now time.Time, active bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if active == g.deviceRouted {
+		return
+	}
+	g.deviceRouted = active
+	if active {
+		for _, gr := range g.groups {
+			g.toOK(now, gr)
+		}
+	} else {
+		g.nextCheck = now
+		if !g.paused(now) {
+			for _, gr := range g.groups {
+				g.toSuspect(now, gr, NetChanged)
+			}
+		}
+	}
+	g.publish(now)
 }

@@ -1,6 +1,7 @@
 package netwatch
 
 import (
+	"net/http"
 	"net/url"
 	"os/exec"
 )
@@ -12,3 +13,5 @@ func SystemProxy() *url.URL {
 	}
 	return parseScutil(string(out))
 }
+
+func proxySelector() func(*http.Request) (*url.URL, error) { return http.ProxyURL(SystemProxy()) }
