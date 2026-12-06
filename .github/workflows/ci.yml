@@ -25,7 +25,13 @@ jobs:
         run: go vet ./...
       # Includes TestRealProcess: freezes, resumes and closes a real process on each OS.
       - name: Test
-        run: go test -count=1 ./...
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/karnize-tests.txt" || {
+            awk '/^--- FAIL:/{failed=1} /^FAIL[[:space:]]/{failed=0} failed { print "::error::" $0 }' "$RUNNER_TEMP/karnize-tests.txt"
+            exit 1
+          }
       - name: Race
         if: runner.os != 'Windows'
         run: go test -race -count=1 ./internal/...
