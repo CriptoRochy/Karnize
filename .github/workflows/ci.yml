@@ -84,6 +84,14 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
             if ($parseErrors) { throw ($parseErrors | Out-String) }
           }
+          $sample = Join-Path $env:RUNNER_TEMP 'karnize-report-input.json'
+          $report = Join-Path $env:RUNNER_TEMP 'karnize-report-output.json'
+          '{"Test":"VPN","Expected":false,"Connected":false,"CurlExit":28,"Token":"must-not-be-exported"}' | Set-Content -LiteralPath $sample
+          & ./scripts/router-report.ps1 -ResultFiles $sample -Output $report
+          $reportText = Get-Content -LiteralPath $report -Raw
+          if ($reportText.Contains('must-not-be-exported') -or ($reportText | ConvertFrom-Json).Results[0].Test -ne 'VPN') {
+            throw 'Unexpected shared report contents'
+          }
           go build -trimpath -o dist/Karnize-Recover.exe ./tools/router-recovery
           if ($LASTEXITCODE -ne 0) { throw 'Recovery utility build failed' }
 
@@ -93,7 +101,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
-          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, docs/windows-system-router.md, docs/windows-acceptance.md dist/system-router
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
 
