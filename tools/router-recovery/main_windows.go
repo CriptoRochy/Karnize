@@ -42,15 +42,19 @@ func recoverNetwork() error {
 		return fmt.Errorf("open Windows Filtering Platform: %w", err)
 	}
 	defer session.Close()
+	return removeRules(session, legacyLayer)
+}
+
+func removeRules(session *wf.Session, layer wf.SublayerID) error {
 	var failures []error
 	for i := uint32(1); i <= 4; i++ {
-		id := wf.RuleID(legacyLayer)
+		id := wf.RuleID(layer)
 		id.Data1 += i
 		if err := session.DeleteRule(id); err != nil && !errors.Is(err, syscall.Errno(windows.FWP_E_FILTER_NOT_FOUND)) {
 			failures = append(failures, fmt.Errorf("remove filter %s: %w", id, err))
 		}
 	}
-	if err := session.DeleteSublayer(legacyLayer); err != nil && !errors.Is(err, syscall.Errno(windows.FWP_E_SUBLAYER_NOT_FOUND)) {
+	if err := session.DeleteSublayer(layer); err != nil && !errors.Is(err, syscall.Errno(windows.FWP_E_SUBLAYER_NOT_FOUND)) {
 		failures = append(failures, fmt.Errorf("remove Karnize sublayer: %w", err))
 	}
 	return errors.Join(failures...)
