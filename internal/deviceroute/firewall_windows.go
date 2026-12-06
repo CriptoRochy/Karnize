@@ -3,7 +3,9 @@ package deviceroute
 import (
 	"errors"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/tailscale/wf"
@@ -75,7 +77,7 @@ func permit(s *wf.Session, layer wf.LayerID, name string, conditions ...*wf.Matc
 	return s.AddRule(&wf.Rule{ID: wf.RuleID(id), Name: "Karnize: " + name, Layer: layer, Sublayer: sublayer, Weight: 10, Conditions: conditions, Action: wf.ActionPermit})
 }
 func permitCarrier(s *wf.Session, c Settings, engine string) error {
-	engineID, err := wf.AppID(engine)
+	engineID, err := applicationID(engine)
 	if err != nil {
 		return err
 	}
@@ -83,13 +85,13 @@ func permitCarrier(s *wf.Session, c Settings, engine string) error {
 	if err != nil {
 		return err
 	}
-	host, err := wf.AppID(filepath.Join(sys, "svchost.exe"))
+	host, err := applicationID(filepath.Join(sys, "svchost.exe"))
 	if err != nil {
 		return err
 	}
 	carriers := []string{host, "system"}
 	if c.SOCKS != "" {
-		core, err := wf.AppID(c.Core)
+		core, err := applicationID(c.Core)
 		if err != nil {
 			return err
 		}
@@ -120,4 +122,32 @@ func permitCarrier(s *wf.Session, c Settings, engine string) error {
 		}
 	}
 	return nil
+}
+
+// WFP classifies the normalized image path. FwpmGetAppIdFromFileName
+// preserves DOS short names, so resolve the open file before asking for its ID.
+func applicationID(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	buf := make([]uint16, windows.MAX_PATH)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(windows.Handle(file.Fd()), &buf[0], uint32(len(buf)), 0)
+		if err != nil {
+			return "", err
+		}
+		if n >= uint32(len(buf)) {
+			buf = make([]uint16, n+1)
+			continue
+		}
+		name := windows.UTF16ToString(buf[:n])
+		if strings.HasPrefix(name, `\\?\UNC\`) {
+			name = `\\` + strings.TrimPrefix(name, `\\?\UNC\`)
+		} else {
+			name = strings.TrimPrefix(name, `\\?\`)
+		}
+		return wf.AppID(name)
+	}
 }

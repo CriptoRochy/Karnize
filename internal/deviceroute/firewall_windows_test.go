@@ -35,7 +35,7 @@ func TestWFPOutboundPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := wf.AppID(exe)
+	app, err := applicationID(exe)
 	if err != nil {
 		t.Fatal(err)
 	}

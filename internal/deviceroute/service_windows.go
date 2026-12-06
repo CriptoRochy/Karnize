@@ -220,7 +220,7 @@ func (s service) run(ctx context.Context, log *os.File, ready chan struct{}) err
 			}
 			stopBackend()
 			exe := filepath.Join(s.dir, "karnize-native.exe")
-			id, err := wf.AppID(exe)
+			id, err := applicationID(exe)
 			if err != nil {
 				return err
 			}
