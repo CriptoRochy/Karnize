@@ -1,4 +1,4 @@
-// router-recovery removes the legacy Karnize device router's WFP filters.
+// router-recovery stops Karnize routing services and removes their WFP filters.
 package main
 
 import (
@@ -38,14 +38,24 @@ func recoverNetwork(remove bool) error {
 	if remove {
 		return stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe", true)
 	}
-	if err := stopRouter("KarnizeRouter", "Karnize Device Router", "karnize.exe", false); err != nil {
-		return fmt.Errorf("disable router: %w", err)
-	}
+	// Each service must be stopped before clearing its own policy. A failure
+	// in one generation must not prevent recovery of the other.
+	return errors.Join(recoverCurrent(), recoverLegacy())
+}
+
+func recoverCurrent() error {
 	if err := stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe", false); err != nil {
 		return fmt.Errorf("disable system router: %w", err)
 	}
 	if err := deviceroute.Unlock(); err != nil {
 		return fmt.Errorf("remove system router policy: %w", err)
+	}
+	return nil
+}
+
+func recoverLegacy() error {
+	if err := stopRouter("KarnizeRouter", "Karnize Device Router", "karnize.exe", false); err != nil {
+		return fmt.Errorf("disable legacy router: %w", err)
 	}
 	session, err := wf.New(nil)
 	if err != nil {

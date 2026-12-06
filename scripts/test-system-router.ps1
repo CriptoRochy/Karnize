@@ -1,6 +1,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)][switch]$IsolatedVM,
     [Parameter(Mandatory)][ValidateSet('VpnUp','VpnDown','VpnRestored')][string]$Phase,
     [Parameter(Mandatory)][uri]$DirectSite,
     [Parameter(Mandatory)][uri]$VpnSite,
@@ -9,8 +10,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$IsolatedVM) { throw 'Packet capture requires an isolated VM and explicit -IsolatedVM' }
 foreach ($site in @($DirectSite, $VpnSite, $LiteralIP)) {
-    if ($site.Scheme -notin @('http','https') -or !$site.IsAbsoluteUri -or $site.UserInfo) {
+    if ($site.Scheme -notin @('http','https') -or !$site.IsAbsoluteUri -or $site.UserInfo -or $site.Query -or $site.Fragment) {
         throw 'Use an absolute test HTTP(S) URL without credentials'
     }
 }
@@ -31,7 +33,7 @@ $results = try {
         @{Name='VPN'; URL=$VpnSite; Expected=($Phase -ne 'VpnDown')},
         @{Name='Literal'; URL=$LiteralIP; Expected=($Phase -ne 'VpnDown')}
     )) {
-        & $curl --disable --noproxy '*' --silent --fail --connect-timeout 4 --max-time 10 --output NUL $case.URL.AbsoluteUri
+        & $curl --disable --noproxy '*' --silent --connect-timeout 4 --max-time 10 --output NUL $case.URL.AbsoluteUri
         [pscustomobject]@{ Test=$case.Name; Expected=$case.Expected; Connected=($LASTEXITCODE -eq 0); CurlExit=$LASTEXITCODE }
     }
 } finally {

@@ -93,7 +93,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
-          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1 dist/system-router
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, docs/windows-system-router.md, docs/windows-acceptance.md dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
 

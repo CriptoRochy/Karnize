@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param()
+param([switch]$LocalDetails)
+
+& (Join-Path $PSScriptRoot 'router-preflight.ps1')
+if (!$LocalDetails) { return }
+Write-Warning 'Local details include network identifiers. Use router-report.ps1 for sharing.'
 
 & {
     '=== ipconfig /all ==='

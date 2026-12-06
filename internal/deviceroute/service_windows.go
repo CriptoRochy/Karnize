@@ -36,7 +36,7 @@ func Run(args []string) error {
 	case "service":
 		return svc.Run(serviceName, service{dir})
 	case "check":
-		c, _, err := load(dir, "check")
+		c, data, err := load(dir, "check")
 		if err != nil {
 			return err
 		}
@@ -62,6 +62,9 @@ func Run(args []string) error {
 			if err := checkEngine(dir, options); err != nil {
 				return err
 			}
+		}
+		if err := checkEngine(dir, data); err != nil {
+			return fmt.Errorf("TUN profile preflight: %w", err)
 		}
 		if err := basePolicy(sublayer, true, false); err != nil {
 			return fmt.Errorf("WFP preflight: %w", err)
