@@ -8,6 +8,7 @@ const L = {
     last_minute: "Последняя минута", traffic: "Анализ трафика", lead_traffic: "Физические сетевые адаптеры Windows · обновление каждые 2 секунды", rx: "Приём", tx: "Отдача", total_rx: "Всего принято", total_tx: "Всего отправлено", traffic_wait: "Ожидание данных адаптеров", auto_update: "Автоустановка релизов GitHub", auto_update_hint: "При включённой проверке обновлений Karnize установит новый релиз и перезапустится.",
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
+    router_active: "Системная маршрутизация работает", router_starting: "Служба маршрутизации запускается", router_stopping: "Служба маршрутизации останавливается", router_stopped: "Служба остановлена. Фильтры могут оставаться активными", router_setup: "Для управления системным режимом используйте scripts/system-router.ps1 от администратора.",
     happ_ru_preset: "Добавить российские доменные зоны",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
     happ_start: "Подключать Happ при запуске Karnize", happ_start_hint: "Открывает сохранённое подключение Happ. Для запуска при входе в Windows включите автозапуск Karnize ниже.",
@@ -58,6 +59,7 @@ const L = {
     last_minute: "Last minute", traffic: "Traffic analysis", lead_traffic: "Physical Windows network adapters · sampled every 2 seconds", rx: "Download", tx: "Upload", total_rx: "Total received", total_tx: "Total sent", traffic_wait: "Waiting for adapter data", auto_update: "Install GitHub releases automatically", auto_update_hint: "With update checks enabled, Karnize installs the new release and restarts.",
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
+    router_active: "System routing is active", router_starting: "The routing service is starting", router_stopping: "The routing service is stopping", router_stopped: "The service is stopped. Filters may still be active", router_setup: "Use scripts/system-router.ps1 as administrator to configure system routing.",
     happ_ru_preset: "Add Russian domain zones",
     happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
     happ_start: "Connect Happ when Karnize starts", happ_start_hint: "Opens the saved Happ connection. Enable Karnize at login below to run it when you sign in.",
@@ -170,6 +172,7 @@ function fmtDur(sec) {
 // ---------- pages ----------
 
 function heroActions() {
+  if (S.routerStatus === "active") return `<button class="btn" data-op="check_now">${t("check")}</button>`;
   const a = [];
   if (S.paused) return `<button class="btn primary" data-op="unpause">${t("unpause")}</button>`;
   if (S.ip && !S.allowedNow && (S.reason === "ip" || S.reason === "v6")) {
@@ -182,6 +185,7 @@ function heroActions() {
 }
 
 function heroTitle() {
+  if (["active", "starting", "stopping", "stopped"].includes(S.routerStatus)) return t("router_" + S.routerStatus);
   if (S.paused) return S.pausedUntil === "forever" ? t("paused_forever") : `${t("paused_until")} ${esc(S.pausedUntil)}`;
   return t("h_" + S.status);
 }
@@ -413,6 +417,7 @@ function settings() {
         placeholder="socks5://127.0.0.1:10808" value="${esc(s.happ_proxy || "")}">
     </div>
   </div>
+  ${S.goos === "windows" ? `<div class="card pad">${t("router_setup")}</div>` : ""}
   <h2>${t("g_iface")}</h2><div class="card">
     ${selSet("menubar", t("o_menubar"), "", s.menubar, [["ip", t("mb_ip")], ["country", t("mb_country")], ["icon", t("mb_icon")]])}
     ${selSet("language", t("o_lang"), "", s.language, [["auto", t("lang_auto")], ["ru", "Русский"], ["en", "English"]])}

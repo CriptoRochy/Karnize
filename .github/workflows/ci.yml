@@ -21,11 +21,27 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - name: Prepare Windows routing engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sing-box.zip'
+          $package = 'sing-box-1.12.12-windows-amd64'
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v1.12.12/$package.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '352c69526b76cd199539c0e02b4042d1acc109cde3a0a671a40af4e24290faa4') { throw 'Unexpected sing-box checksum' }
+          Expand-Archive $archive $env:RUNNER_TEMP
+          "KARNIZE_TEST_SING_BOX=$env:RUNNER_TEMP/$package/sing-box.exe" >> $env:GITHUB_ENV
       - name: Vet
         run: go vet ./...
       # Includes TestRealProcess: freezes, resumes and closes a real process on each OS.
       - name: Test
-        run: go test -count=1 ./...
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/karnize-tests.txt" || {
+            awk '/^--- FAIL:/{failed=1} /^FAIL[[:space:]]/{failed=0} failed { print "::error::" $0 }' "$RUNNER_TEMP/karnize-tests.txt"
+            exit 1
+          }
       - name: Race
         if: runner.os != 'Windows'
         run: go test -race -count=1 ./internal/...
@@ -63,6 +79,16 @@ jobs:
           go build -trimpath -o dist/Karnize-Recover.exe ./tools/router-recovery
           if ($LASTEXITCODE -ne 0) { throw 'Recovery utility build failed' }
 
+      - name: Assemble system router components
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/system-router | Out-Null
+          Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1 dist/system-router
+          Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
+          Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
+
       - name: Windows installer package
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -71,4 +97,5 @@ jobs:
           path: |
             dist/Karnize-*-Setup-x64.exe
             dist/Karnize-Recover.exe
+            dist/system-router/
           if-no-files-found: error

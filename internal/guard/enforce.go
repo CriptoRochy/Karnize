@@ -134,7 +134,7 @@ func (g *Guard) enforce(now time.Time) {
 }
 
 func (g *Guard) enforceGroup(now time.Time, gr *group) {
-	if g.paused(now) || gr.status == OK {
+	if g.deviceRouted || g.paused(now) || gr.status == OK {
 		g.resume(gr)
 		return
 	}

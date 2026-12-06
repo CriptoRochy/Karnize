@@ -692,3 +692,18 @@ func TestIndependentExitsInsideAllowedSubnet(t *testing.T) {
 	h.probeFull(ProbeResult{IP: "64.137.54.87", Votes: 1, Responses: 2, Others: []string{"64.137.54.88"}})
 	h.want(OK)
 }
+
+func TestDeviceRoutingKeepsAppsOpenAcrossProbeFailure(t *testing.T) {
+	h := newHarness(t, "64.137.54.87")
+	h.step(0)
+	h.probe("95.24.1.1", "RU")
+	h.want(Suspect)
+	h.g.SetDeviceRouting(h.now, true)
+	h.want(OK)
+	h.offline()
+	h.step(time.Minute)
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("system routing suspended the app after the probe failed")
+	}
+}

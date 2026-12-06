@@ -122,10 +122,11 @@ func (gr *group) names() []string {
 }
 
 type Guard struct {
-	mu     sync.Mutex
-	d      Deps
-	cfg    *config.Config
-	groups []*group
+	deviceRouted bool
+	mu           sync.Mutex
+	d            Deps
+	cfg          *config.Config
+	groups       []*group
 
 	ip, country    string
 	ip6, cc6       string
@@ -314,7 +315,7 @@ func (g *Guard) Step(now time.Time) {
 			g.others, g.otherCountries, g.routes = nil, nil, nil
 			g.votes, g.responses, g.offline = 0, 0, false
 			g.emit(now, Event{Kind: EvNetChanged})
-			if g.cfg.FreezeOnNetworkChange && !g.paused(now) {
+			if g.cfg.FreezeOnNetworkChange && !g.deviceRouted && !g.paused(now) {
 				for _, gr := range g.groups {
 					if gr.status == OK {
 						g.toSuspect(now, gr, NetChanged)
@@ -366,4 +367,27 @@ func (g *Guard) save() {
 	if g.d.SaveConfig != nil {
 		_ = g.d.SaveConfig(g.cfg.Clone())
 	}
+}
+
+// SetDeviceRouting leaves processes runnable while system filtering owns egress.
+func (g *Guard) SetDeviceRouting(now time.Time, active bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if active == g.deviceRouted {
+		return
+	}
+	g.deviceRouted = active
+	if active {
+		for _, gr := range g.groups {
+			g.toOK(now, gr)
+		}
+	} else {
+		g.nextCheck = now
+		if !g.paused(now) && g.cfg.FreezeOnNetworkChange {
+			for _, gr := range g.groups {
+				g.toSuspect(now, gr, NetChanged)
+			}
+		}
+	}
+	g.publish(now)
 }

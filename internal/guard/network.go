@@ -70,7 +70,7 @@ func (g *Guard) handleOffline(now time.Time, retryAllowed bool) {
 	}
 	g.offline, g.ip, g.country, g.votes, g.others = true, "", "", 0, nil
 	g.nextCheck = now.Add(FastCheck)
-	if g.paused(now) {
+	if g.deviceRouted || g.paused(now) {
 		return
 	}
 	for _, gr := range g.groups {
@@ -95,7 +95,7 @@ func (g *Guard) handleOffline(now time.Time, retryAllowed bool) {
 }
 
 func (g *Guard) allowFirstNetwork(now time.Time) {
-	if !g.autoAllow {
+	if g.deviceRouted || !g.autoAllow {
 		return
 	}
 	if !g.cfg.Allow.IsEmpty() {
@@ -227,7 +227,7 @@ func (g *Guard) reevaluateAll(now time.Time) {
 }
 
 func (g *Guard) reevaluate(now time.Time, gr *group) {
-	if g.paused(now) {
+	if g.deviceRouted || g.paused(now) {
 		gr.status, gr.reason = OK, NoReason
 		return
 	}

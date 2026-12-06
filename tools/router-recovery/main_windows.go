@@ -10,19 +10,18 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CriptoRochy/Karnize/internal/deviceroute"
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-const serviceName = "KarnizeRouter"
-
 var legacyLayer = wf.SublayerID{Data1: 0x5ca7a226, Data2: 0xe524, Data3: 0x434d, Data4: [8]byte{0xa4, 0x33, 0x72, 0x87, 0x86, 0xc3, 0x96, 0x91}}
 
 func main() {
 	if len(os.Args) != 2 || os.Args[1] != "--apply" {
-		fmt.Println("This disables the legacy Karnize router and removes its blocking filters. Traffic can then use ordinary network routes.")
+		fmt.Println("This disables Karnize system routing and removes its blocking filters. Traffic can then use ordinary network routes.")
 		fmt.Println("To proceed, run Karnize-Recover.exe --apply in an administrator terminal.")
 		return
 	}
@@ -30,12 +29,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println("Legacy Karnize routing filters removed.")
+	fmt.Println("Karnize routing filters removed.")
 }
 
 func recoverNetwork() error {
-	if err := stopLegacyService(); err != nil {
-		return fmt.Errorf("disable legacy router: %w", err)
+	if err := stopRouter("KarnizeRouter", "Karnize Device Router", "karnize.exe"); err != nil {
+		return fmt.Errorf("disable router: %w", err)
+	}
+	if err := stopRouter("KarnizeDeviceRouter", "Karnize System Router", "Karnize-Router.exe"); err != nil {
+		return fmt.Errorf("disable system router: %w", err)
+	}
+	if err := deviceroute.Unlock(); err != nil {
+		return fmt.Errorf("remove system router policy: %w", err)
 	}
 	session, err := wf.New(nil)
 	if err != nil {
@@ -60,13 +65,13 @@ func removeRules(session *wf.Session, layer wf.SublayerID) error {
 	return errors.Join(failures...)
 }
 
-func stopLegacyService() error {
+func stopRouter(name, directory, executable string) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	service, err := manager.OpenService(serviceName)
+	service, err := manager.OpenService(name)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
 	}
@@ -78,7 +83,7 @@ func stopLegacyService() error {
 	if err != nil {
 		return err
 	}
-	expected := filepath.Join(os.Getenv("ProgramFiles"), "Karnize Device Router", "karnize.exe")
+	expected := filepath.Join(os.Getenv("ProgramFiles"), directory, executable)
 	if !strings.EqualFold(cfg.BinaryPathName, `"`+expected+`" router service`) {
 		return errors.New("KarnizeRouter has an unexpected executable path")
 	}

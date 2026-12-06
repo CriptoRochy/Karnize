@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/config"
+	"github.com/CriptoRochy/Karnize/internal/deviceroute"
 	"github.com/CriptoRochy/Karnize/internal/guard"
 	"github.com/CriptoRochy/Karnize/internal/netwatch"
 	"github.com/CriptoRochy/Karnize/internal/procs"
@@ -57,6 +58,7 @@ func (r *Runner) Run() {
 	defer r.G.Shutdown()
 	changes := netwatch.Changes(r.ctx)
 	last := time.Now()
+	r.G.SetDeviceRouting(last, deviceroute.Status() == "active")
 	r.G.Step(last)
 	for {
 		select {
@@ -77,6 +79,7 @@ func (r *Runner) Run() {
 		case res := <-r.happResults:
 			r.G.HandleHappProbe(time.Now(), res.proxy, res.ips)
 		case now := <-cp.C:
+			r.G.SetDeviceRouting(now, deviceroute.Status() == "active")
 			r.reloadIfEdited(now)
 		}
 	}
