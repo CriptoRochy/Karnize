@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 
+	"github.com/CriptoRochy/Karnize/internal/app"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -53,3 +55,13 @@ func processAlive(pid int) bool {
 // stopProcess: there is no SIGTERM on Windows, and a forced kill would leave
 // apps frozen, so the user restarts Karnize from the menu.
 func stopProcess(int) bool { return false }
+
+// Happ Desktop handles the URI in the signed-in user's session.
+func connectHappOnStart() {
+	uri, _ := windows.UTF16PtrFromString("happ://open")
+	if err := windows.ShellExecute(0, nil, uri, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		app.Logf("happ://open: %v", err)
+		return
+	}
+	app.Logf("happ://open: activation requested")
+}

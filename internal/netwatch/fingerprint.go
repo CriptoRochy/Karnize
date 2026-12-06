@@ -21,19 +21,22 @@ type ifaceAddr struct{ name, ip string }
 
 // Fingerprint describes the local network: every real interface that is up, with its IPv4.
 // Turning a VPN on or off, or switching Wi-Fi, changes it.
-func Fingerprint() string {
+func Fingerprint() (string, error) {
 	ifs, err := net.Interfaces()
 	if err != nil {
-		return "error"
+		return "", err
 	}
 	var addrs []ifaceAddr
 	for _, ifc := range ifs {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		if skip := skipIface[runtime.GOOS]; skip != nil && skip.MatchString(ifc.Name) {
+			continue
+		}
 		as, err := ifc.Addrs()
 		if err != nil {
-			continue
+			return "", err
 		}
 		for _, a := range as {
 			if ipn, ok := a.(*net.IPNet); ok {
@@ -41,7 +44,7 @@ func Fingerprint() string {
 			}
 		}
 	}
-	return fingerprintOf(addrs, runtime.GOOS)
+	return fingerprintOf(addrs, runtime.GOOS), nil
 }
 
 func fingerprintOf(addrs []ifaceAddr, goos string) string {

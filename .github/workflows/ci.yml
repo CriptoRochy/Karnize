@@ -6,7 +6,7 @@ permissions:
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/happ-integration]
   pull_request:
 
 jobs:
@@ -21,11 +21,27 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - name: Prepare Windows routing engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sing-box.zip'
+          $package = 'sing-box-1.12.12-windows-amd64'
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v1.12.12/$package.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '352c69526b76cd199539c0e02b4042d1acc109cde3a0a671a40af4e24290faa4') { throw 'Unexpected sing-box checksum' }
+          Expand-Archive $archive $env:RUNNER_TEMP
+          "KARNIZE_TEST_SING_BOX=$env:RUNNER_TEMP/$package/sing-box.exe" >> $env:GITHUB_ENV
       - name: Vet
         run: go vet ./...
       # Includes TestRealProcess: freezes, resumes and closes a real process on each OS.
       - name: Test
-        run: go test -count=1 ./...
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/karnize-tests.txt" || {
+            awk '/^--- FAIL:/{failed=1} /^FAIL[[:space:]]/{failed=0} failed { print "::error::" $0 }' "$RUNNER_TEMP/karnize-tests.txt"
+            exit 1
+          }
       - name: Race
         if: runner.os != 'Windows'
         run: go test -race -count=1 ./internal/...
@@ -33,11 +49,118 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then ./scripts/build-mac.sh
-          elif [ "$RUNNER_OS" = "Windows" ]; then go build -ldflags "-H windowsgui" -o karnize.exe ./cmd/karnize
+          elif [ "$RUNNER_OS" = "Windows" ]; then VERSION="1.0.0-dev-${GITHUB_SHA:0:7}" bash scripts/build-windows.sh
           else CGO_ENABLED=0 go build -o karnize ./cmd/karnize; fi
       - name: Smoke
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then dist/Karnize.app/Contents/MacOS/karnize version
-          elif [ "$RUNNER_OS" = "Windows" ]; then ./karnize.exe version
+          elif [ "$RUNNER_OS" = "Windows" ]; then ./dist/karnize-windows-amd64.exe version
           else ./karnize version; fi
+
+      - name: Build and verify Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          $version = "1.0.0-dev-$($env:GITHUB_SHA.Substring(0, 7))"
+          & $iscc "/DMyAppVersion=$version" "/DKarnizeExe=$pwd/dist/karnize-windows-amd64.exe" "/DKarnizeIcon=$pwd/build/icons/karnize.ico" Karnize.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $target = Join-Path $env:RUNNER_TEMP 'karnize-installed'
+          $installer = Start-Process "dist/Karnize-$version-Setup-x64.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$target`"") -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer failed ($($installer.ExitCode))" }
+          if ((Get-FileHash "$target/Karnize-dev.exe").Hash -ne (Get-FileHash 'dist/karnize-windows-amd64.exe').Hash) {
+            throw 'The installed executable differs from the current build'
+          }
+          $uninstaller = Start-Process "$target/unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($uninstaller.ExitCode -ne 0 -or (Test-Path "$target/Karnize-dev.exe")) { throw 'Uninstall smoke test failed' }
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1') {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors) { throw ($parseErrors | Out-String) }
+          }
+          $sample = Join-Path $env:RUNNER_TEMP 'karnize-report-input.json'
+          $report = Join-Path $env:RUNNER_TEMP 'karnize-report-output.json'
+          '{"Test":"VPN","Expected":false,"Connected":false,"CurlExit":28,"Token":"must-not-be-exported"}' | Set-Content -LiteralPath $sample
+          & ./scripts/router-report.ps1 -ResultFiles $sample -Output $report
+          $reportText = Get-Content -LiteralPath $report -Raw
+          if ($reportText.Contains('must-not-be-exported') -or ($reportText | ConvertFrom-Json).Results[0].Test -ne 'VPN') {
+            throw 'Unexpected shared report contents'
+          }
+          go build -trimpath -o dist/Karnize-Recover.exe ./tools/router-recovery
+          if ($LASTEXITCODE -ne 0) { throw 'Recovery utility build failed' }
+
+      - name: Assemble system router components
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/system-router | Out-Null
+          Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, scripts/Karnize-Network-Test.ps1, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
+          Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
+          Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
+
+      - name: Smoke-test Network Test and write distribution checksums
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @{
+            Version="1.0.0-dev-$($env:GITHUB_SHA.Substring(0, 7))"
+            Commit=$env:GITHUB_SHA
+          } | ConvertTo-Json | Set-Content dist/system-router/build-info.json -Encoding UTF8
+          & ./dist/system-router/Karnize-Network-Test.ps1 -OutputDirectory "$env:RUNNER_TEMP/network-test"
+          $reportPath = (Get-ChildItem "$env:RUNNER_TEMP/network-test" -Filter report.json -Recurse).FullName
+          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          if ($report.Commit -ne $env:GITHUB_SHA -or $report.Mode -ne 'Diagnostics' -or
+              !($report.Results | Where-Object { $_.Check -eq 'PacketAcceptance' -and $_.Status -eq 'NOT TESTED' })) {
+            throw 'Unexpected Network Test report'
+          }
+          $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe) +
+                   @(Get-ChildItem dist/system-router -Recurse -File)
+          $base = (Resolve-Path dist).Path
+          $lines = $items | Sort-Object FullName | ForEach-Object {
+            $path = $_.FullName.Substring($base.Length + 1).Replace([char]92, [char]47)
+            "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $path"
+          }
+          [IO.File]::WriteAllText((Join-Path $base 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
+
+      - name: Windows installer package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Karnize-Windows-Setup
+          path: |
+            dist/Karnize-*-Setup-x64.exe
+            dist/Karnize-Recover.exe
+            dist/system-router/
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish-acceptance-preview:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/happ-integration' && contains(github.event.head_commit.message, '[publish-preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Karnize-Windows-Setup
+          path: package
+      - name: Publish verified Windows acceptance package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          revision="${GITHUB_SHA:0:7}"
+          archive="Karnize-Windows-Preview-$revision.zip"
+          (cd package && sha256sum --check SHA256SUMS.txt && zip -qr "../$archive" .)
+          sha256sum "$archive" > "$archive.sha256"
+          gh release create "preview-$revision" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Karnize Windows Preview $revision" \
+            --notes "Экспериментальная сборка для приёмки Windows. Системный режим выключен по умолчанию. Руководство находится в архиве."

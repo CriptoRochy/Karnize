@@ -69,7 +69,7 @@ func TestParseWinProxy(t *testing.T) {
 	}
 }
 
-func TestPublicIPFirstValidWins(t *testing.T) {
+func TestPublicIPCountsLateDisagreement(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>nope") }))
 	defer bad.Close()
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -90,24 +90,30 @@ func TestPublicIPFirstValidWins(t *testing.T) {
 	liar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "95.24.1.1") }))
 	defer liar.Close()
 
-	start := time.Now()
-	r, err := PublicIP(context.Background(), []string{bad.URL, slow.URL, good.URL, good2.URL}, 4*time.Second, false, 2)
+	r, err := PublicIP(context.Background(), []string{bad.URL, slow.URL, good.URL, good.URL, good2.URL}, 4*time.Second, false)
+	if r.ServiceIPs[slow.URL] != "9.9.9.9" || r.ServiceIPs[good.URL] != "64.137.54.87" || len(r.ServiceIPs) != 3 {
+		t.Fatalf("unexpected service results: %v", r.ServiceIPs)
+	}
+	if err != nil || r.IP != "64.137.54.87" || r.Votes != 2 || r.Confirmed(2) ||
+		len(r.Others) != 1 || r.Others[0] != "9.9.9.9" {
+		t.Fatalf("late disagreement or duplicate vote lost: %+v %v", r, err)
+	}
+	// The slow service never replies if the deadline expires first.
+	r, err = PublicIP(context.Background(), []string{slow.URL, good.URL, good2.URL}, 650*time.Millisecond, false)
 	if err != nil || r.IP != "64.137.54.87" || !r.Confirmed(2) {
-		t.Fatalf("got %+v %v", r, err)
+		t.Fatalf("one timed-out service must not invalidate two agreeing replies: %+v %v", r, err)
 	}
-	if time.Since(start) > time.Second {
-		t.Fatal("waited for the slow service")
-	}
+
 	// One honest service and one disagreeing: not confirmed.
-	r, err = PublicIP(context.Background(), []string{good.URL, liar.URL}, 2*time.Second, false, 2)
+	r, err = PublicIP(context.Background(), []string{good.URL, liar.URL}, 2*time.Second, false)
 	if err != nil || r.Confirmed(2) || len(r.Others) != 1 {
 		t.Fatalf("disagreement not reported: %+v %v", r, err)
 	}
 	// IPv4 answers don't count as IPv6.
-	if _, err := PublicIP(context.Background(), []string{good.URL}, time.Second, true, 1); err != ErrOffline {
+	if _, err := PublicIP(context.Background(), []string{good.URL}, time.Second, true); err != ErrOffline {
 		t.Fatalf("v4 answer accepted as v6: %v", err)
 	}
-	if _, err := PublicIP(context.Background(), []string{bad.URL}, time.Second, false, 1); err != ErrOffline {
+	if _, err := PublicIP(context.Background(), []string{bad.URL}, time.Second, false); err != ErrOffline {
 		t.Fatalf("all bad: %v", err)
 	}
 }
@@ -132,4 +138,18 @@ func TestNormMAC(t *testing.T) {
 // TestNetworkIDLive only checks that it doesn't crash; CI runners may have no ARP entry.
 func TestNetworkIDLive(t *testing.T) {
 	t.Logf("network id: %q, dns resolver: %q", NetworkID(), DNSResolver(context.Background()))
+}
+
+func TestRejectsNonPublicProbeResults(t *testing.T) {
+	for _, value := range []string{"127.0.0.1", "10.0.0.1", "100.64.1.1", "169.254.1.1", "fc00::1"} {
+		t.Run(value, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, value)
+			}))
+			defer server.Close()
+			if result, err := PublicIP(context.Background(), []string{server.URL}, time.Second, false); err == nil {
+				t.Fatalf("accepted non-public result: %+v", result)
+			}
+		})
+	}
 }

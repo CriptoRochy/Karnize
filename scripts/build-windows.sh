@@ -12,7 +12,7 @@ go run ./tools/mkicons build/icons
 # go-winres writes rsrc_windows_*.syso next to main.go; the Go linker picks them up.
 WINVER="$(echo "$VERSION" | grep -Eo '^[0-9]+(\.[0-9]+){0,3}' || echo 0.0.0)"
 (cd cmd/karnize && go run github.com/tc-hib/go-winres@v0.3.3 simply \
-  --icon ../../build/icons/icon-256.png --manifest gui \
+  --icon ../../build/icons/karnize.ico --manifest gui \
   --product-name Karnize --file-description "Karnize - kill switch for apps" \
   --copyright "© 2026 Efimov Dev (Kordon), CriptoRochy (Karnize). GPL-3.0" --original-filename karnize.exe \
   --product-version "$WINVER" --file-version "$WINVER" --arch amd64,arm64)

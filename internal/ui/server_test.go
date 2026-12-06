@@ -27,10 +27,11 @@ func startServer(t *testing.T) (*Server, PanelInfo, *guard.Guard) {
 	t.Setenv("KARNIZE_DIR", t.TempDir())
 	cfg := config.Default()
 	cfg.Allow.IPs = []string{"64.137.54.87"}
-	g := guard.New(cfg, guard.Deps{Fingerprint: func() string { return "x" }, StartProbe: func(*config.Config) {},
+	var probeID uint64
+	g := guard.New(cfg, guard.Deps{Fingerprint: func() (string, error) { return "x", nil }, StartProbe: func(id uint64, _ *config.Config) func() { probeID = id; return nil },
 		Procs: noProcs{}, SaveConfig: func(*config.Config) error { return nil }})
 	g.Step(time.Now())
-	g.HandleProbe(time.Now(), guard.ProbeResult{IP: "64.137.54.87", Country: "NL", Votes: 2})
+	g.HandleProbe(time.Now(), guard.ProbeResult{ID: probeID, IP: "64.137.54.87", Country: "NL", Votes: 2})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s := &Server{G: g, Stats: app.LoadStats(), Version: "1.2.0"}
@@ -105,5 +106,61 @@ func TestServerAuth(t *testing.T) {
 	}
 	if code := post(strings.TrimSuffix(info.URL, "/"), `{"op":"add_ip","value":"not an ip"}`); code != http.StatusBadRequest {
 		t.Fatalf("bad ip accepted: %d", code)
+	}
+}
+
+func TestHappPanelAPI(t *testing.T) {
+	_, info, g := startServer(t)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 3 * time.Second}
+	res, err := client.Get(info.URL + "?t=" + info.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("panel open: %d", res.StatusCode)
+	}
+
+	post := func(path, body string) (int, map[string]string) {
+		t.Helper()
+		req, err := http.NewRequest("POST", info.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", strings.TrimSuffix(info.URL, "/"))
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if path == "api/do" && res.StatusCode == http.StatusOK {
+			return res.StatusCode, nil
+		}
+		var result map[string]string
+		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, result
+	}
+	const proxy = "socks5://127.0.0.1:10808"
+	if status, _ := post("api/do", `{"op":"settings","settings":{"happ_proxy":"`+proxy+`"}}`); status != http.StatusOK {
+		t.Fatalf("setting save: %d", status)
+	}
+	if status, _ := post("api/do", `{"op":"settings","settings":{"happ_proxy":"http://192.0.2.1:80"}}`); status != http.StatusBadRequest {
+		t.Fatalf("remote endpoint accepted: %d", status)
+	}
+	if got := g.HappProxy(); got != proxy {
+		t.Fatalf("invalid update replaced valid proxy: %q", got)
+	}
+	status, profile := post("api/happ-profile", `{"proxy":"example.com","block":"*.ads.example.com"}`)
+	if status != http.StatusOK || !strings.HasPrefix(profile["link"], "happ://routing/add/") {
+		t.Fatalf("profile export: %d %v", status, profile)
+	}
+	if status, _ := post("api/happ-profile", `{"proxy":"*.example.com","block":"ads.example.com"}`); status != http.StatusBadRequest {
+		t.Fatalf("conflicting rules accepted: %d", status)
 	}
 }

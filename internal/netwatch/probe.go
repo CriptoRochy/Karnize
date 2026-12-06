@@ -2,6 +2,7 @@ package netwatch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -14,33 +15,28 @@ import (
 	"time"
 )
 
-var ErrOffline = errors.New("offline")
+var ErrOffline = errors.New("no public IP probe returned a usable address")
 
-// lateAnswers is how long PublicIP keeps listening after enough services agreed.
-const lateAnswers = 500 * time.Millisecond
+var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
 
-// client builds a fresh HTTP client for one check: no keep-alive, because a reused
+func publicAddress(ip netip.Addr) bool {
+	return ip.Zone() == "" && ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierGradeNAT.Contains(ip)
+}
+
+// transport uses fresh connections for each request: no keep-alive, because a reused
 // connection stays on the old route and reports the old IP after the VPN switches;
 // the system proxy read right now; one address family, so IPv4 and IPv6 are
 // checked separately (a VPN that tunnels only IPv4 leaks the real IPv6).
-func client(proxy *url.URL, timeout time.Duration, network string) *http.Client {
+func transport(timeout time.Duration, network string, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 	d := &net.Dialer{Timeout: timeout}
-	tr := &http.Transport{
+	return &http.Transport{
+		Proxy:               proxy,
 		DisableKeepAlives:   true,
 		TLSHandshakeTimeout: timeout,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			return d.DialContext(ctx, network, addr)
 		},
 	}
-	if proxy != nil {
-		tr.Proxy = http.ProxyURL(proxy)
-		// The proxy is usually 127.0.0.1: reach it any way, it picks the family upstream,
-		// and the answer is still filtered by family in PublicIP.
-		tr.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return d.DialContext(ctx, "tcp", addr)
-		}
-	}
-	return &http.Client{Transport: tr, Timeout: timeout}
 }
 
 func getText(ctx context.Context, c *http.Client, u string) (string, error) {
@@ -63,66 +59,70 @@ func getText(ctx context.Context, c *http.Client, u string) (string, error) {
 
 // IPResult is what the IP services said.
 type IPResult struct {
-	IP     string   // the address most services agree on
-	Votes  int      // how many services returned it
-	Others []string // different addresses other services returned: a sign of a leak or a lying service
+	ServiceIPs map[string]string // responding URL to observed exit IP
+	Responses  int               // distinct service URLs that supplied a valid address
+	IP         string            // the address most services agree on
+	Votes      int               // how many services returned it
+	Others     []string          // different addresses other services returned: a sign of a leak or a lying service
 }
 
 // Confirmed reports whether at least need services agree and none disagrees.
 func (r IPResult) Confirmed(need int) bool { return r.Votes >= need && len(r.Others) == 0 }
 
-// PublicIP asks all services at once and returns as soon as need of them agree.
+// PublicIP asks each distinct service at once and collects all replies within timeout.
 // v6 selects IPv6; with no IPv6 connectivity it returns ErrOffline quickly.
-func PublicIP(ctx context.Context, services []string, timeout time.Duration, v6 bool, need int) (IPResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+func PublicIP(ctx context.Context, services []string, timeout time.Duration, v6 bool) (IPResult, error) {
 	network := "tcp4"
 	if v6 {
 		network = "tcp6"
 	}
-	c := client(SystemProxy(), timeout, network)
-	answers := make(chan string, len(services))
+	return publicIP(ctx, client(timeout, network), services, func(a netip.Addr) bool {
+		return a.Is4() != v6
+	})
+}
+
+func publicIP(ctx context.Context, c *http.Client, services []string, accept func(netip.Addr) bool) (IPResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	type answer struct{ service, ip string }
+	answers := make(chan answer, len(services))
 	var wg sync.WaitGroup
+	seen := make(map[string]bool, len(services))
 	for _, s := range services {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
 		wg.Add(1)
 		go func(u string) {
 			defer wg.Done()
 			t, err := getText(ctx, c, u)
 			a, perr := netip.ParseAddr(t)
-			if err != nil || perr != nil || a.Is4() == v6 || a.Is4In6() {
+			a = a.Unmap()
+			if err != nil || perr != nil || !publicAddress(a) || !accept(a) {
 				return
 			}
-			answers <- a.String()
+			answers <- answer{u, a.String()}
 		}(s)
 	}
 	go func() { wg.Wait(); close(answers) }()
 
-	// Once need services agree, the rest get a moment more: with split routing a slower
-	// service often reports the other address, and stopping at the first two made the
-	// result flip between checks.
 	votes := map[string]int{}
-	var settle <-chan time.Time
-collect:
-	for {
-		select {
-		case ip, ok := <-answers:
-			if !ok {
-				break collect
-			}
-			votes[ip]++
-			if settle == nil && votes[ip] >= need {
-				settle = time.After(lateAnswers)
-			}
-		case <-settle:
-			break collect
-		}
+	serviceIPs := map[string]string{}
+	for a := range answers {
+		votes[a.ip]++
+		serviceIPs[a.service] = a.ip
 	}
-	return tally(votes)
+	result, err := tally(votes)
+	result.ServiceIPs = serviceIPs
+	return result, err
 }
 
 func tally(votes map[string]int) (IPResult, error) {
 	var r IPResult
 	for ip, n := range votes {
+		r.Responses += n
 		if n > r.Votes || (n == r.Votes && ip < r.IP) {
 			r.IP, r.Votes = ip, n
 		}
@@ -157,7 +157,7 @@ func (g *Geo) Country(ctx context.Context, ip string, timeout time.Duration) str
 		return cc
 	}
 	// The IP is in the URL, so the lookup may go over any route.
-	c := client(SystemProxy(), timeout, "tcp")
+	c := client(timeout, "tcp")
 	for _, f := range geoServices {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		t, err := getText(ctx, c, strings.Replace(f, "%s", ip, 1))
@@ -166,9 +166,11 @@ func (g *Geo) Country(ctx context.Context, ip string, timeout time.Duration) str
 			continue
 		}
 		if strings.HasPrefix(t, "{") { // country.is answers {"ip":"..","country":"NL"}
-			if i := strings.Index(t, `"country":"`); i >= 0 && len(t) >= i+13 {
-				t = t[i+11 : i+13]
+			var result struct{ Country string }
+			if json.Unmarshal([]byte(t), &result) != nil {
+				continue
 			}
+			t = result.Country
 		}
 		if len(t) == 2 && isLetters(t) {
 			cc = strings.ToUpper(t)
@@ -192,5 +194,5 @@ func isLetters(s string) bool {
 
 // HTTPClient is a plain client through the system proxy, for update checks and downloads.
 func HTTPClient(timeout time.Duration) *http.Client {
-	return client(SystemProxy(), timeout, "tcp")
+	return client(timeout, "tcp")
 }

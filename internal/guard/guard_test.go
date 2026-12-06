@@ -58,8 +58,8 @@ func newHarness(t *testing.T, allow ...string) *harness {
 	cfg := config.Default()
 	cfg.Allow.IPs = allow
 	h.g = New(cfg, Deps{
-		Fingerprint: func() string { return h.fp },
-		StartProbe:  func(*config.Config) { h.probes++ },
+		Fingerprint: func() (string, error) { return h.fp, nil },
+		StartProbe:  func(uint64, *config.Config) func() { h.probes++; return nil },
 		Procs:       h.p,
 		SaveConfig:  func(c *config.Config) error { h.saved = c; return nil },
 		FirstRun:    len(allow) == 0,
@@ -70,11 +70,18 @@ func newHarness(t *testing.T, allow ...string) *harness {
 
 func (h *harness) step(d time.Duration) { h.now = h.now.Add(d); h.g.Step(h.now) }
 func (h *harness) probe(ip, cc string) {
-	h.g.HandleProbe(h.now, ProbeResult{IP: ip, Country: cc, Votes: 2})
+	h.probeFull(ProbeResult{IP: ip, Country: cc, Votes: 2})
 }
-func (h *harness) probeFull(r ProbeResult) { h.g.HandleProbe(h.now, r) }
-func (h *harness) offline()                { h.g.HandleProbe(h.now, ProbeResult{Err: errors.New("offline")}) }
-func (h *harness) status() Status          { return h.g.Snapshot(h.now).Status }
+func (h *harness) probeFull(r ProbeResult) {
+	if !h.g.probing {
+		h.g.CheckNow(h.now)
+		h.step(0)
+	}
+	r.ID = h.g.probeID
+	h.g.HandleProbe(h.now, r)
+}
+func (h *harness) offline()       { h.probeFull(ProbeResult{Err: errors.New("offline")}) }
+func (h *harness) status() Status { return h.g.Snapshot(h.now).Status }
 
 func (h *harness) want(s Status) {
 	h.t.Helper()
@@ -227,6 +234,16 @@ func TestOffline(t *testing.T) {
 	h.step(0)
 	h.probe("64.137.54.87", "NL")
 	h.step(time.Second)
+	h.offline()
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("single missed check froze an allowed app")
+	}
+	h.step(FastCheck)
+	h.probe("64.137.54.87", "NL")
+	h.offline()
+	h.want(OK)
+	h.step(FastCheck)
 	h.offline()
 	h.want(Suspect)
 	if s := h.g.Snapshot(h.now); s.Reason != Offline || !s.Offline {
@@ -540,5 +557,153 @@ func TestRemovingRuleResumesWithNotice(t *testing.T) {
 	h.g.SetConfig(h.now, c)
 	if h.p.frozen[cursor.PID] || !h.had(EvResumed) {
 		t.Fatalf("cursor frozen=%v, resumed event=%v", h.p.frozen[cursor.PID], h.had(EvResumed))
+	}
+}
+
+func TestCountryPolicyAllowsMultipleVerifiedGermanExits(t *testing.T) {
+	h := newHarness(t)
+	h.g.cfg.Allow.Countries = []string{"DE"}
+	h.step(0)
+	for _, cc := range []string{"DE", "NL", "", "DE"} {
+		h.probeFull(ProbeResult{IP: "192.0.2.1", Country: "DE", Votes: 1, Responses: 2,
+			Others: []string{"192.0.2.2"}, OtherCountries: map[string]string{"192.0.2.2": cc}})
+		if cc == "DE" {
+			h.want(OK)
+		} else {
+			h.want(Suspect)
+		}
+	}
+}
+
+func TestSupersededProbeCannotChangeProtection(t *testing.T) {
+	for _, trigger := range []string{"network", "timeout", "settings"} {
+		t.Run(trigger, func(t *testing.T) {
+			h := newHarness(t, vpnIP)
+			var cancelled []uint64
+			h.g.d.StartProbe = func(id uint64, _ *config.Config) func() {
+				return func() { cancelled = append(cancelled, id) }
+			}
+			h.step(0)
+			old := h.g.probeID
+			switch trigger {
+			case "network":
+				h.fp = "new-network"
+				h.step(time.Second)
+			case "timeout":
+				h.step(probeStuck + time.Second)
+			case "settings":
+				h.g.Update(h.now, func(c *config.Config) { c.CheckIPv6 = false })
+				h.step(time.Second)
+			}
+			if h.g.probeID == old || len(cancelled) != 1 || cancelled[0] != old {
+				t.Fatalf("probe %d was not replaced: current=%d cancelled=%v", old, h.g.probeID, cancelled)
+			}
+			h.g.HandleProbe(h.now, ProbeResult{ID: old, IP: vpnIP, Votes: 2})
+			if s := h.g.Snapshot(h.now); !s.Checking || s.IP != "" || !h.p.frozen[claude.PID] {
+				t.Fatal("late success released protection or ended the replacement check")
+			}
+			h.probe(vpnIP, "DE")
+			h.g.HandleProbe(h.now, ProbeResult{ID: old, Err: errors.New("late failure")})
+			h.want(OK)
+			if h.had(EvOffline) || h.p.frozen[claude.PID] {
+				t.Fatal("late failure triggered an alarm")
+			}
+		})
+	}
+}
+
+func TestTemporaryInterfaceReadErrorDoesNotFreezeApps(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	h.step(0)
+	h.probe(vpnIP, "DE")
+	h.g.d.Fingerprint = func() (string, error) { return "", errors.New("adapter busy") }
+	h.step(time.Second)
+	h.want(OK)
+	if h.had(EvNetChanged) || h.probes != 1 || h.p.frozen[claude.PID] {
+		t.Fatal("interface read failure was treated as a network change")
+	}
+	h.step(h.g.cfg.CheckInterval.D())
+	if h.probes != 2 {
+		t.Fatal("regular IP monitoring stopped")
+	}
+}
+
+func TestOfflineDisabledAfterNetworkChange(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	h.g.cfg.BlockWhenOffline = false
+	h.step(0)
+	h.probe(vpnIP, "DE")
+	h.fp = ""
+	h.step(time.Second)
+	h.want(Suspect)
+	h.step(h.g.cfg.Grace.D())
+	if h.p.closed[claude.PID] {
+		t.Fatal("pending network check closed the app")
+	}
+	h.offline()
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("app left frozen despite offline protection being disabled")
+	}
+	h.probe(directIP, "RU")
+	h.offline()
+	h.want(Suspect)
+	if h.g.Snapshot(h.now).Reason != IPNotAllowed {
+		t.Fatal("offline result overrode a known disallowed IP")
+	}
+}
+
+func TestFirstRunWaitsForConfirmedGenericAddress(t *testing.T) {
+	h := newHarness(t)
+	for _, result := range []ProbeResult{
+		{IP: directIP, Votes: 1},
+		{IP: directIP, Votes: 2, Others: []string{vpnIP}},
+	} {
+		h.probeFull(result)
+		if h.saved != nil || h.had(EvAutoAllowed) {
+			t.Fatal("persisted an unconfirmed address")
+		}
+	}
+	h.probe(vpnIP, "DE")
+	h.want(OK)
+	if h.saved == nil || !h.saved.Allow.Matches(vpnIP, "") || h.saved.Allow.Matches(directIP, "") {
+		t.Fatal("first confirmed address was not saved correctly")
+	}
+}
+
+func TestRuleEditAfterNetworkChangeWaitsForNewAddress(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	h.step(0)
+	h.probe(vpnIP, "DE")
+	h.fp = "new-network"
+	h.step(time.Second)
+	h.g.Update(h.now, func(c *config.Config) { c.Notifications = false })
+	h.want(Suspect)
+	if s := h.g.Snapshot(h.now); s.AllowedNow || s.IP != "" || !h.p.frozen[claude.PID] {
+		t.Fatal("settings edit reused previous network's allowed address")
+	}
+	h.probe(vpnIP, "DE")
+	h.want(OK)
+}
+
+func TestIndependentExitsInsideAllowedSubnet(t *testing.T) {
+	h := newHarness(t, "64.137.54.0/24")
+	h.step(0)
+	h.probeFull(ProbeResult{IP: "64.137.54.87", Votes: 1, Responses: 2, Others: []string{"64.137.54.88"}})
+	h.want(OK)
+}
+
+func TestDeviceRoutingKeepsAppsOpenAcrossProbeFailure(t *testing.T) {
+	h := newHarness(t, "64.137.54.87")
+	h.step(0)
+	h.probe("95.24.1.1", "RU")
+	h.want(Suspect)
+	h.g.SetDeviceRouting(h.now, true)
+	h.want(OK)
+	h.offline()
+	h.step(time.Minute)
+	h.want(OK)
+	if h.p.frozen[claude.PID] {
+		t.Fatal("system routing suspended the app after the probe failed")
 	}
 }

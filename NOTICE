@@ -24,3 +24,5 @@ Third-party components, under their own licenses:
 - golang.org/x/sys, golang.org/x/text, golang.org/x/image (BSD-3-Clause),
   including the Go fonts (BSD-3-Clause)
 - gopkg.in/yaml.v3 (MIT, Apache-2.0)
+- github.com/tailscale/wf (BSD-3-Clause, see docs/LICENSE-tailscale-wf)
+- golang.org/x/net (BSD-3-Clause)
