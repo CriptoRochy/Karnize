@@ -152,3 +152,39 @@ func applyPolicyRules(engine windows.Handle, layer wf.SublayerID, rules []native
 	}
 	return wfpCall("FwpmTransactionCommit0", uintptr(engine))
 }
+
+// auditPolicy reads only Karnize's known filter IDs and validates their scope.
+func auditPolicy() (int, int, error) {
+	var engine windows.Handle
+	if err := wfpCall("FwpmEngineOpen0", 0, 10, 0, 0, uintptr(unsafe.Pointer(&engine))); err != nil {
+		return 0, 0, err
+	}
+	defer wfpCall("FwpmEngineClose0", uintptr(engine))
+	var active, boot int
+	for _, expected := range policyFilters(sublayer) {
+		var installed *nativeFilter
+		err := wfpCall("FwpmFilterGetByKey0", uintptr(engine), uintptr(unsafe.Pointer(&expected.Key)), uintptr(unsafe.Pointer(&installed)))
+		if errors.Is(err, syscall.Errno(windows.FWP_E_FILTER_NOT_FOUND)) {
+			continue
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		if installed == nil {
+			return 0, 0, errors.New("empty WFP filter record")
+		}
+		matches := installed.Action.Type == expected.Action.Type && installed.Flags&expected.Flags == expected.Flags &&
+			installed.Layer == expected.Layer && installed.Sublayer == expected.Sublayer && installed.ConditionCount == 0
+		wfp.NewProc("FwpmFreeMemory0").Call(uintptr(unsafe.Pointer(&installed)))
+		runtime.KeepAlive(&installed)
+		if !matches {
+			return 0, 0, errors.New("unexpected Karnize WFP filter attributes")
+		}
+		if expected.Flags&filterBootTime != 0 {
+			boot++
+		} else {
+			active++
+		}
+	}
+	return active, boot, nil
+}

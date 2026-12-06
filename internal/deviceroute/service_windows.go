@@ -25,7 +25,7 @@ const serviceName = "KarnizeDeviceRouter"
 
 func Run(args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: karnize router check|service|status")
+		return errors.New("usage: karnize router check|service|status|audit")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -71,6 +71,15 @@ func Run(args []string) error {
 		}
 		fmt.Println("Router configuration and WFP preflight passed.")
 		return nil
+	case "audit":
+		runtimeRules, bootRules, err := auditPolicy()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Runtime int
+			Boot    int
+		}{runtimeRules, bootRules})
 	case "status":
 		fmt.Println(Status())
 		return nil

@@ -78,7 +78,7 @@ jobs:
           }
           $uninstaller = Start-Process "$target/unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($uninstaller.ExitCode -ne 0 -or (Test-Path "$target/Karnize-dev.exe")) { throw 'Uninstall smoke test failed' }
-          foreach ($script in Get-ChildItem scripts -Filter '*router*.ps1') {
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1') {
             $tokens = $null
             $parseErrors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
@@ -101,9 +101,33 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
-          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, scripts/Karnize-Network-Test.ps1, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
+
+      - name: Smoke-test Network Test and write distribution checksums
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @{
+            Version="1.0.0-dev-$($env:GITHUB_SHA.Substring(0, 7))"
+            Commit=$env:GITHUB_SHA
+          } | ConvertTo-Json | Set-Content dist/system-router/build-info.json -Encoding UTF8
+          & ./dist/system-router/Karnize-Network-Test.ps1 -OutputDirectory "$env:RUNNER_TEMP/network-test"
+          $reportPath = (Get-ChildItem "$env:RUNNER_TEMP/network-test" -Filter report.json -Recurse).FullName
+          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          if ($report.Commit -ne $env:GITHUB_SHA -or $report.Mode -ne 'Diagnostics' -or
+              !($report.Results | Where-Object { $_.Check -eq 'PacketAcceptance' -and $_.Status -eq 'NOT TESTED' })) {
+            throw 'Unexpected Network Test report'
+          }
+          $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe) +
+                   @(Get-ChildItem dist/system-router -Recurse -File)
+          $base = (Resolve-Path dist).Path
+          $lines = $items | Sort-Object FullName | ForEach-Object {
+            $path = $_.FullName.Substring($base.Length + 1).Replace([char]92, [char]47)
+            "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $path"
+          }
+          [IO.File]::WriteAllText((Join-Path $base 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
 
       - name: Windows installer package
         if: runner.os == 'Windows'
@@ -114,4 +138,29 @@ jobs:
             dist/Karnize-*-Setup-x64.exe
             dist/Karnize-Recover.exe
             dist/system-router/
+            dist/SHA256SUMS.txt
           if-no-files-found: error
+
+  publish-acceptance-preview:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/happ-integration' && contains(github.event.head_commit.message, '[publish-preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Karnize-Windows-Setup
+          path: package
+      - name: Publish verified Windows acceptance package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          revision="${GITHUB_SHA:0:7}"
+          archive="Karnize-Windows-Preview-$revision.zip"
+          (cd package && sha256sum --check SHA256SUMS.txt && zip -qr "../$archive" .)
+          sha256sum "$archive" > "$archive.sha256"
+          gh release create "preview-$revision" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Karnize Windows Preview $revision" \
+            --notes "Экспериментальная сборка для приёмки Windows. Системный режим выключен по умолчанию. Руководство находится в архиве."
