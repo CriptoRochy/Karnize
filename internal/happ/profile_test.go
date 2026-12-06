@@ -53,3 +53,24 @@ func TestProfileRejectsInvalidAndConflictingRules(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileNormalizesZoneAndIDN(t *testing.T) {
+	link, err := (DomainRules{Direct: ".РФ\n.xn--p1ai\n.ru", Proxy: "example.ru.com"}).ProfileLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(link, ProfilePrefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile struct{ DirectSites []string }
+	if err := json.Unmarshal(data, &profile); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(profile.DirectSites, []string{"domain:xn--p1ai", "domain:ru"}) {
+		t.Fatalf("unexpected zone rules: %v", profile.DirectSites)
+	}
+	if _, err := (DomainRules{Direct: ".рф", Proxy: "пример.xn--p1ai"}).ProfileLink(); err == nil {
+		t.Fatal("accepted conflicting IDN rules")
+	}
+}

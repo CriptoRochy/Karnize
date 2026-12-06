@@ -685,3 +685,10 @@ func TestRuleEditAfterNetworkChangeWaitsForNewAddress(t *testing.T) {
 	h.probe(vpnIP, "DE")
 	h.want(OK)
 }
+
+func TestIndependentExitsInsideAllowedSubnet(t *testing.T) {
+	h := newHarness(t, "64.137.54.0/24")
+	h.step(0)
+	h.probeFull(ProbeResult{IP: "64.137.54.87", Votes: 1, Responses: 2, Others: []string{"64.137.54.88"}})
+	h.want(OK)
+}

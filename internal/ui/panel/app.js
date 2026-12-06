@@ -8,6 +8,7 @@ const L = {
     last_minute: "Последняя минута", traffic: "Анализ трафика", lead_traffic: "Физические сетевые адаптеры Windows · обновление каждые 2 секунды", rx: "Приём", tx: "Отдача", total_rx: "Всего принято", total_tx: "Всего отправлено", traffic_wait: "Ожидание данных адаптеров", auto_update: "Автоустановка релизов GitHub", auto_update_hint: "При включённой проверке обновлений Karnize установит новый релиз и перезапустится.",
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
+    happ_ru_preset: "Добавить российские доменные зоны",
     happ_via: "Через прокси", happ_direct: "Напрямую", happ_block: "Блокировать", happ_generate: "Создать ссылку импорта", happ_link: "Ссылка для импорта в Happ",
     happ_start: "Подключать Happ при запуске Karnize", happ_start_hint: "Открывает сохранённое подключение Happ. Для запуска при входе в Windows включите автозапуск Karnize ниже.",
     vpn_name: "Имя профиля из настроек Windows", vpn_scope: "Общий профиль для всех пользователей", vpn_start: "Подключать при запуске Karnize", vpn_poll: "Интервал проверки (5–600 секунд)", vpn_connected: "Подключено", vpn_disconnected: "Нет подключения", vpn_connecting: "Подключение", vpn_disconnecting: "Отключение", vpn_missing: "Профиль не найден", vpn_unknown: "Статус недоступен", vpn_pending: "Ожидание проверки", vpn_failed: "Попытка подключения не удалась",
@@ -57,6 +58,7 @@ const L = {
     last_minute: "Last minute", traffic: "Traffic analysis", lead_traffic: "Physical Windows network adapters · sampled every 2 seconds", rx: "Download", tx: "Upload", total_rx: "Total received", total_tx: "Total sent", traffic_wait: "Waiting for adapter data", auto_update: "Install GitHub releases automatically", auto_update_hint: "With update checks enabled, Karnize installs the new release and restarts.",
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
+    happ_ru_preset: "Add Russian domain zones",
     happ_via: "Through proxy", happ_direct: "Direct", happ_block: "Block", happ_generate: "Create import link", happ_link: "Happ import link",
     happ_start: "Connect Happ when Karnize starts", happ_start_hint: "Opens the saved Happ connection. Enable Karnize at login below to run it when you sign in.",
     vpn_name: "Windows VPN profile name", vpn_scope: "All-users profile", vpn_start: "Connect when Karnize starts", vpn_poll: "Check interval (5–600 seconds)", vpn_connected: "Connected", vpn_disconnected: "Disconnected", vpn_connecting: "Connecting", vpn_disconnecting: "Disconnecting", vpn_missing: "Profile not found", vpn_unknown: "Status unavailable", vpn_pending: "Waiting for check", vpn_failed: "Connection attempt failed",
@@ -443,12 +445,21 @@ function happ_routing() {
     `<label class="happ-field">${t(title)}<textarea data-happ-rule="${key}" rows="5" spellcheck="false">${esc(happDraft[key])}</textarea></label>`
   ).join("");
   return `<form id="happRules" class="card pad happ-profile">${editors}
+    <button class="btn" type="button" id="happRuPreset">${t("happ_ru_preset")}</button>
     <button class="btn primary" type="submit">${t("happ_generate")}</button>
     <label class="happ-field" id="happOutput" ${happDraft.link ? "" : "hidden"}>${t("happ_link")}
       <input id="happLink" type="text" readonly value="${esc(happDraft.link)}">
     </label>
   </form>`;
 }
+
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("#happRuPreset")) return;
+  const field = document.querySelector('[data-happ-rule="direct"]');
+  const entries = field.value.split("\n").map((entry) => entry.trim()).filter(Boolean);
+  field.value = [...new Set([...entries, ".ru", ".рф", ".su", ".ru.net"])].join("\n");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
 
 document.addEventListener("input", (event) => {
   const key = event.target.dataset.happRule;

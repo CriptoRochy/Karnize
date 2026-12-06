@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 const ProfilePrefix = "happ://routing/add/"
@@ -41,8 +43,11 @@ func (rules DomainRules) ProfileLink() (string, error) {
 				continue
 			}
 			rule := domainRule{entry: entry, list: list.field}
-			rule.base, rule.wildcard = strings.CutPrefix(entry, "*.")
-			if !validDomain(rule.base) {
+			base, wildcard := strings.CutPrefix(entry, "*.")
+			base, suffix := strings.CutPrefix(base, ".")
+			ascii, err := idna.Lookup.ToASCII(base)
+			rule.base, rule.wildcard, rule.suffix = strings.TrimSuffix(ascii, "."), wildcard, suffix
+			if err != nil || wildcard && suffix || !validDomain(rule.base, wildcard || suffix) {
 				return "", fmt.Errorf("invalid domain rule %q", entry)
 			}
 			for _, prior := range previous {
@@ -51,7 +56,9 @@ func (rules DomainRules) ProfileLink() (string, error) {
 				}
 			}
 			pattern := "full:" + rule.base
-			if rule.wildcard {
+			if rule.suffix {
+				pattern = "domain:" + rule.base
+			} else if rule.wildcard {
 				pattern = `regexp:^([^.]+\.)+` + regexp.QuoteMeta(rule.base) + "$"
 			}
 			if !slices.Contains(patterns, pattern) {
@@ -73,19 +80,22 @@ func (rules DomainRules) ProfileLink() (string, error) {
 
 type domainRule struct {
 	entry, list, base string
-	wildcard          bool
+	wildcard, suffix  bool
 }
 
 func (r domainRule) overlaps(other domainRule) bool {
-	return r.base == other.base && r.wildcard == other.wildcard ||
-		r.wildcard && strings.HasSuffix(other.base, "."+r.base) ||
-		other.wildcard && strings.HasSuffix(r.base, "."+other.base)
+	if r.base == other.base {
+		return r.wildcard == other.wildcard || r.suffix || other.suffix
+	}
+	return (r.wildcard || r.suffix) && strings.HasSuffix(other.base, "."+r.base) ||
+		(other.wildcard || other.suffix) && strings.HasSuffix(r.base, "."+other.base)
 }
 
-func validDomain(name string) bool {
-	if len(name) > 253 || !strings.Contains(name, ".") {
+func validDomain(name string, allowZone bool) bool {
+	if len(name) > 253 || !allowZone && !strings.Contains(name, ".") {
 		return false
 	}
+
 	if _, err := netip.ParseAddr(name); err == nil {
 		return false
 	}

@@ -3,8 +3,16 @@
 ; go build -trimpath -ldflags "-H windowsgui" -o .\build\Karnize-dev.exe ./cmd/karnize
 
 #define MyAppName "Karnize"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppExeName "Karnize-dev.exe"
+#ifndef KarnizeExe
+  #define KarnizeExe SourcePath + "build\Karnize-dev.exe"
+#endif
+#ifndef KarnizeIcon
+  #define KarnizeIcon SourcePath + "Karnize.ico"
+#endif
 
 [Setup]
 AppId={{894E0C41-CF5F-4EB5-9AFD-F13A8C0630DA}
@@ -18,9 +26,9 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=LICENSE
-SetupIconFile=Karnize.ico
+SetupIconFile={#KarnizeIcon}
 OutputDir=dist
-OutputBaseFilename=Karnize-Setup-x64
+OutputBaseFilename=Karnize-{#MyAppVersion}-Setup-x64
 UninstallDisplayIcon={app}\Karnize.ico
 WizardStyle=modern dynamic
 
@@ -32,8 +40,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "Karnize.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "build\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#KarnizeIcon}"; DestDir: "{app}"; DestName: "Karnize.ico"; Flags: ignoreversion
+Source: "{#KarnizeExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Karnize.ico"; Parameters: "--open-panel"

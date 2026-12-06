@@ -190,9 +190,6 @@ func (g *Guard) verdict(gr *group) Reason {
 			return IPNotAllowed
 		}
 		// Every independently observed exit must satisfy this group's policy.
-		if len(g.others) > 0 && len(a.Countries) == 0 {
-			return Unconfirmed
-		}
 		for _, ip := range g.others {
 			if !a.Matches(ip, g.otherCountries[ip]) {
 				return Unconfirmed

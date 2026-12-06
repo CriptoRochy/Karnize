@@ -20,9 +20,7 @@ func HappIP(ctx context.Context, proxy *url.URL, timeout time.Duration) (IPResul
 }
 
 func happIP(ctx context.Context, client *http.Client, services []string) (IPResult, error) {
-	return publicIP(ctx, client, services, func(ip netip.Addr) bool {
-		return ip.IsGlobalUnicast() && !ip.IsPrivate() && ip.Zone() == ""
-	})
+	return publicIP(ctx, client, services, func(netip.Addr) bool { return true })
 }
 
 func happClient(proxy *url.URL, timeout time.Duration) *http.Client {

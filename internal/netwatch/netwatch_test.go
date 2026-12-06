@@ -139,3 +139,17 @@ func TestNormMAC(t *testing.T) {
 func TestNetworkIDLive(t *testing.T) {
 	t.Logf("network id: %q, dns resolver: %q", NetworkID(), DNSResolver(context.Background()))
 }
+
+func TestRejectsNonPublicProbeResults(t *testing.T) {
+	for _, value := range []string{"127.0.0.1", "10.0.0.1", "100.64.1.1", "169.254.1.1", "fc00::1"} {
+		t.Run(value, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, value)
+			}))
+			defer server.Close()
+			if result, err := PublicIP(context.Background(), []string{server.URL}, time.Second, false); err == nil {
+				t.Fatalf("accepted non-public result: %+v", result)
+			}
+		})
+	}
+}

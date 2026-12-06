@@ -15,7 +15,13 @@ import (
 	"time"
 )
 
-var ErrOffline = errors.New("offline")
+var ErrOffline = errors.New("no public IP probe returned a usable address")
+
+var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+func publicAddress(ip netip.Addr) bool {
+	return ip.Zone() == "" && ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierGradeNAT.Contains(ip)
+}
 
 // transport uses fresh connections for each request: no keep-alive, because a reused
 // connection stays on the old route and reports the old IP after the VPN switches;
@@ -83,7 +89,8 @@ func publicIP(ctx context.Context, c *http.Client, services []string, accept fun
 	var wg sync.WaitGroup
 	seen := make(map[string]bool, len(services))
 	for _, s := range services {
-		if seen[s] {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
 			continue
 		}
 		seen[s] = true
@@ -92,7 +99,8 @@ func publicIP(ctx context.Context, c *http.Client, services []string, accept fun
 			defer wg.Done()
 			t, err := getText(ctx, c, u)
 			a, perr := netip.ParseAddr(t)
-			if err != nil || perr != nil || a.Is4In6() || !accept(a) {
+			a = a.Unmap()
+			if err != nil || perr != nil || !publicAddress(a) || !accept(a) {
 				return
 			}
 			answers <- answer{u, a.String()}
