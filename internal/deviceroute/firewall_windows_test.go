@@ -57,7 +57,15 @@ func TestWFPOutboundPolicy(t *testing.T) {
 			last = err
 			time.Sleep(50 * time.Millisecond)
 		}
-		t.Fatalf("expected blocked=%v: %v", wantBlocked, last)
+		if events, e := s.DropEvents(); e == nil {
+			for i := len(events) - 1; i >= 0; i-- {
+				if events[i].RemoteAddr == dst {
+					t.Logf("drop app=%q expected=%q filter=%d", events[i].AppID, app, events[i].FilterID)
+					break
+				}
+			}
+		}
+		t.Fatalf("expected blocked=%v: %v (app=%q)", wantBlocked, last, app)
 	}
 	add := func(action wf.Action, weight uint64, conditions []*wf.Match) {
 		t.Helper()
