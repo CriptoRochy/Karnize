@@ -11,6 +11,8 @@ import (
 )
 
 // Fixed IDs allow offline recovery without touching another firewall's rules.
+const deviceSublayerWeight = 0xffff
+
 var sublayer = wf.SublayerID{Data1: 0x5ca7a226, Data2: 0xe524, Data3: 0x434d, Data4: [8]byte{0xa4, 0x33, 0x72, 0x87, 0x86, 0xc3, 0x96, 0x91}}
 var layers = []wf.LayerID{wf.LayerALEAuthConnectV4, wf.LayerALEAuthConnectV6, wf.LayerALEAuthRecvAcceptV4, wf.LayerALEAuthRecvAcceptV6}
 
@@ -32,11 +34,11 @@ func lockNetwork() error {
 		return err
 	}
 	defer session.Close()
-	if err = ensure(session.AddSublayer(&wf.Sublayer{ID: sublayer, Name: "Karnize device routing", Persistent: true, Weight: 0x8000})); err != nil {
+	if err = ensure(session.AddSublayer(&wf.Sublayer{ID: sublayer, Name: "Karnize device routing", Persistent: true, Weight: deviceSublayerWeight})); err != nil {
 		return err
 	}
 	for i, layer := range layers {
-		err = ensure(session.AddRule(&wf.Rule{ID: denyID(i), Name: "Karnize: require routed connection", Layer: layer, Sublayer: sublayer, Weight: 1, Action: wf.ActionBlock, Persistent: true}))
+		err = ensure(session.AddRule(&wf.Rule{ID: denyID(i), Name: "Karnize: require routed connection", Layer: layer, Sublayer: sublayer, Weight: 1, Action: wf.ActionBlock, HardAction: true, Persistent: true}))
 		if err != nil {
 			return err
 		}

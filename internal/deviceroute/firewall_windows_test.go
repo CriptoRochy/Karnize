@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -27,7 +28,7 @@ func TestWFPOutboundPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	sl := wf.SublayerID(id)
-	if err := s.AddSublayer(&wf.Sublayer{ID: sl, Name: "Karnize isolated test", Weight: 0x8000}); err != nil {
+	if err := s.AddSublayer(&wf.Sublayer{ID: sl, Name: "Karnize isolated test", Weight: deviceSublayerWeight}); err != nil {
 		t.Fatal(err)
 	}
 	exe, err := os.Executable()
@@ -38,20 +39,25 @@ func TestWFPOutboundPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An off-host destination exercises the same classification path as real
-	// Internet traffic. UDP needs no reachable server or external response.
+	// The documentation address needs no listening server. A blocked connect
+	// returns WSAEACCES; an allowed connect reaches the TCP handshake timeout.
 	dst := netip.MustParseAddrPort("192.0.2.1:35972")
-	scope := []*wf.Match{match(wf.FieldALEAppID, app), match(wf.FieldIPRemoteAddress, dst.Addr()), match(wf.FieldIPRemotePort, dst.Port()), match(wf.FieldIPProtocol, uint8(17))}
-	send := func(wantBlocked bool) {
+	scope := []*wf.Match{match(wf.FieldIPRemoteAddress, dst.Addr()), match(wf.FieldIPRemotePort, dst.Port()), match(wf.FieldIPProtocol, uint8(6))}
+	probe := func(wantBlocked bool) {
 		t.Helper()
-		c, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(dst))
-		if err == nil {
-			_, err = c.Write([]byte{0})
-			c.Close()
+		var last error
+		for until := time.Now().Add(4 * time.Second); time.Now().Before(until); {
+			c, err := net.DialTimeout("tcp4", dst.String(), 300*time.Millisecond)
+			if c != nil {
+				c.Close()
+			}
+			if errors.Is(err, windows.WSAEACCES) == wantBlocked {
+				return
+			}
+			last = err
+			time.Sleep(50 * time.Millisecond)
 		}
-		if wantBlocked && !errors.Is(err, windows.WSAEACCES) || !wantBlocked && err != nil {
-			t.Fatalf("expected blocked=%v: %v", wantBlocked, err)
-		}
+		t.Fatalf("expected blocked=%v: %v", wantBlocked, last)
 	}
 	add := func(action wf.Action, weight uint64, conditions []*wf.Match) {
 		t.Helper()
@@ -59,13 +65,13 @@ func TestWFPOutboundPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddRule(&wf.Rule{ID: wf.RuleID(id), Name: "Karnize outbound test", Layer: wf.LayerALEAuthConnectV4, Sublayer: sl, Conditions: conditions, Action: action, Weight: weight}); err != nil {
+		if err := s.AddRule(&wf.Rule{ID: wf.RuleID(id), Name: "Karnize outbound test", Layer: wf.LayerALEAuthConnectV4, Sublayer: sl, Conditions: conditions, Action: action, Weight: weight, HardAction: action == wf.ActionBlock}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	send(false)
+	probe(false)
 	add(wf.ActionBlock, 1, scope)
-	send(true)
-	add(wf.ActionPermit, 10, scope)
-	send(false)
+	probe(true)
+	add(wf.ActionPermit, 10, append(scope, match(wf.FieldALEAppID, app)))
+	probe(false)
 }
