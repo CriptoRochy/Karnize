@@ -1,6 +1,7 @@
 package regional
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -33,7 +34,7 @@ func TestProfileRoundTrip(t *testing.T) {
 }
 
 func TestTargets(t *testing.T) {
-	for _, target := range []string{"file:///a", "https://user:pass@example.com", "https:///a", "javascript:alert(1)"} {
+	for _, target := range []string{"file:///a", "https://user:pass@example.com", "https:///a", "javascript:alert(1)", "https://example.com:99999", "https://example.com:0", "https://example.com:"} {
 		if WebURL(target) == nil {
 			t.Errorf("accepted %q", target)
 		}
@@ -60,5 +61,38 @@ func TestStorageKeyChangesWithRegion(t *testing.T) {
 	b.Locale = "fr-CA"
 	if a.StorageKey() == b.StorageKey() || a.StorageKey() != Default().StorageKey() {
 		t.Fatal("storage directory must be stable and depend on the regional settings")
+	}
+}
+
+func TestCanonicalProfileMigratesLegacyDirectory(t *testing.T) {
+	data := t.TempDir()
+	old := Default()
+	old.Locale = "en_CA"
+	previous := filepath.Join(data, "regional-edge", old.legacyStorageKey())
+	if err := os.MkdirAll(previous, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(previous, "marker"), []byte("session"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	variant := old
+	variant.Locale = "en-ca"
+	if old.StorageKey() != Default().StorageKey() || variant.StorageKey() != old.StorageKey() {
+		t.Fatal("equivalent locale tags must share a storage key")
+	}
+	path := filepath.Join(data, "region.json")
+	if err := Save(path, variant); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || got.Locale != "en-CA" {
+		t.Fatalf("load canonical profile: %+v, %v", got, err)
+	}
+	dir, err := StorageDirectory(data, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marker, err := os.ReadFile(filepath.Join(dir, "marker")); err != nil || string(marker) != "session" {
+		t.Fatalf("legacy data missing: %q, %v", marker, err)
 	}
 }

@@ -66,3 +66,13 @@ test('regional browser settings, storage separation and proxy without fallback',
   await assert.rejects(openRegion(input, browser), /ERR_PROXY_CONNECTION_FAILED/);
   assert.equal(directHits, 0);
 });
+
+test('validates numeric loopback proxy endpoints', async () => {
+  const { parseHappEndpoint } = await import('./launcher.mjs');
+  assert.equal(parseHappEndpoint('http://127.0.0.2:8080'), 'http://127.0.0.2:8080');
+  assert.equal(parseHappEndpoint('socks5://[0:0:0:0:0:0:0:1]:10808'), 'socks5://[::1]:10808');
+  for (const proxy of ['http://192.0.2.1:8080', 'http://localhost:8080', 'http://127.0.0.1:0',
+    'http://127.0.0.1:65536', 'http://127.0.0.1:8080/', 'http://127.0.0.1:8080?']) {
+    assert.throws(() => parseHappEndpoint(proxy), /loopback/);
+  }
+});

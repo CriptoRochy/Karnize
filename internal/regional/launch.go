@@ -53,11 +53,20 @@ func (b *Browser) Launch(lifetime context.Context, data, target, proxy string, p
 	if _, err := os.Stat(launcher); err != nil {
 		return LaunchResult{}, errors.New("regional browser files are missing beside Karnize")
 	}
+	for _, pkg := range []string{"playwright", "playwright-core"} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(launcher), "node_modules", pkg, "package.json")); err != nil {
+			return LaunchResult{}, errors.New("regional browser dependencies are missing; reinstall Karnize with the Windows installer")
+		}
+	}
 	node, err := exec.LookPath("node.exe")
 	if err != nil {
 		return LaunchResult{}, errors.New("install Node.js and add it to PATH")
 	}
-	directory := filepath.Join(data, "regional-edge", p.StorageKey())
+	directory, err := StorageDirectory(data, p)
+	if err != nil {
+		return LaunchResult{}, err
+	}
+	p = p.canonical()
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return LaunchResult{}, err
 	}
@@ -97,7 +106,7 @@ func (b *Browser) Launch(lifetime context.Context, data, target, proxy string, p
 		scanner := bufio.NewScanner(output)
 		var result LaunchResult
 		if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &result) != nil {
-			result.Error = "The browser launcher did not respond. Run npm ci in the regional directory."
+			result.Error = "The browser launcher did not respond. Check the installed Node.js and Edge."
 		}
 		results <- result
 		_ = output.Close()

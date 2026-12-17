@@ -4,8 +4,9 @@ import "time"
 
 // HappState is an observation of traffic sent through the configured local proxy.
 type HappState struct {
-	Checked bool     `json:"checked"`
-	IPs     []string `json:"ips,omitempty"`
+	Checked   bool       `json:"checked"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	IPs       []string   `json:"ips,omitempty"`
 }
 
 func (g *Guard) HappProxy() string {
@@ -29,6 +30,6 @@ func (g *Guard) HandleHappProbe(now time.Time, proxy string, ips []string) {
 			g.emit(now, Event{Kind: EvHappUnavailable})
 		}
 	}
-	g.happ = HappState{Checked: true, IPs: ips}
+	g.happ = HappState{Checked: true, CheckedAt: &now, IPs: ips}
 	g.publish(now)
 }

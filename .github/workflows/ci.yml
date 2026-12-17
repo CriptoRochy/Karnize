@@ -92,6 +92,12 @@ jobs:
               throw "Installed regional file differs from source: $file"
             }
           }
+          foreach ($dependency in @('playwright', 'playwright-core')) {
+            if (!(Test-Path "$target/regional/node_modules/$dependency/package.json") -or
+                !(Test-Path "$target/regional/node_modules/$dependency/LICENSE")) {
+              throw "Browser dependency or license missing: $dependency"
+            }
+          }
           $uninstaller = Start-Process "$target/unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($uninstaller.ExitCode -ne 0 -or (Test-Path "$target/Karnize-dev.exe")) { throw 'Uninstall smoke test failed' }
           foreach ($script in Get-ChildItem scripts -Filter '*.ps1') {

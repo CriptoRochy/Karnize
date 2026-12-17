@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/language"
@@ -29,6 +31,17 @@ type Profile struct {
 
 // StorageKey keeps cookies and site data separate between regional settings.
 func (p Profile) StorageKey() string {
+	return p.canonical().legacyStorageKey()
+}
+
+func (p Profile) canonical() Profile {
+	if tag, err := language.Parse(p.Locale); err == nil {
+		p.Locale = tag.String()
+	}
+	return p
+}
+
+func (p Profile) legacyStorageKey() string {
 	encoded, _ := json.Marshal(p)
 	key := sha256.Sum256(encoded)
 	return hex.EncodeToString(key[:16])
@@ -67,10 +80,67 @@ func Load(path string) (Profile, error) {
 	return p, p.Validate()
 }
 
+// Serialize profile replacement and legacy directory selection within Karnize.
+var profileFiles sync.Mutex
+
+func StorageDirectory(data string, p Profile) (string, error) {
+	profileFiles.Lock()
+	defer profileFiles.Unlock()
+	return storageDirectory(data, filepath.Join(data, "region.json"), p)
+}
+
+func storageDirectory(data, settings string, p Profile) (string, error) {
+	root := filepath.Join(data, "regional-edge")
+	destination := filepath.Join(root, p.StorageKey())
+	if _, err := os.Stat(destination); err == nil {
+		return destination, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	aliases := []Profile{p}
+	if saved, err := Load(settings); err == nil && saved.StorageKey() == p.StorageKey() {
+		aliases = append(aliases, saved)
+	}
+	for _, locale := range []string{
+		strings.ToLower(p.canonical().Locale),
+		strings.ReplaceAll(p.canonical().Locale, "-", "_"),
+		strings.ToLower(strings.ReplaceAll(p.canonical().Locale, "-", "_")),
+	} {
+		variant := p
+		variant.Locale = locale
+		aliases = append(aliases, variant)
+	}
+
+	// Move only one legacy directory. Leave other variants untouched.
+	for _, alias := range aliases {
+		legacy := filepath.Join(root, alias.legacyStorageKey())
+		if legacy == destination {
+			continue
+		}
+		if _, err := os.Stat(legacy); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		if err := os.Rename(legacy, destination); err != nil {
+			return "", err
+		}
+		break
+	}
+	return destination, nil
+}
+
 func Save(path string, p Profile) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
+	profileFiles.Lock()
+	defer profileFiles.Unlock()
+	if _, err := storageDirectory(filepath.Dir(path), path, p); err != nil {
+		return err
+	}
+	p = p.canonical()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -91,6 +161,11 @@ func WebURL(target string) error {
 	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
 		return errors.New("enter an HTTP or HTTPS URL without embedded credentials")
+	}
+	if port := u.Port(); port != "" || strings.HasSuffix(u.Host, ":") {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return errors.New("website port must be between 1 and 65535")
+		}
 	}
 	return nil
 }

@@ -42,6 +42,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "regional\launcher.mjs"; DestDir: "{app}\regional"; Flags: ignoreversion
 Source: "regional\package.json"; DestDir: "{app}\regional"; Flags: ignoreversion
+Source: "dist\regional\node_modules\*"; DestDir: "{app}\regional\node_modules"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "regional\package-lock.json"; DestDir: "{app}\regional"; Flags: ignoreversion
 Source: "docs\LICENSE-tailscale-wf"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#KarnizeIcon}"; DestDir: "{app}"; DestName: "Karnize.ico"; Flags: ignoreversion

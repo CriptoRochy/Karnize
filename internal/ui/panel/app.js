@@ -527,7 +527,15 @@ async function refresh(force = false) {
     const r = await fetch("/api/state");
     if (!r.ok) return;
     const txt = await r.text();
-    if (!force && (txt === lastJSON || (page === "regional" && document.getElementById("regional-form")))) return;
+    if (!force && txt === lastJSON) return;
+    if (page === "regional" && document.getElementById("regional-form")) {
+      const previous = S;
+      S = JSON.parse(txt);
+      lastJSON = txt;
+      if (previous.status !== S.status || previous.version !== S.version || previous.lang !== S.lang) nav();
+      updateRegionalNetwork();
+      return;
+    }
     const a = document.activeElement;
     if (!force && a && a.closest("main") && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA")) return;
     lastJSON = txt;

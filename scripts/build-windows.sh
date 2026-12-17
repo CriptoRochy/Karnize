@@ -8,6 +8,7 @@ VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
 VERSION="${VERSION#v}"
 mkdir -p dist/regional
 cp regional/launcher.mjs regional/package.json regional/package-lock.json dist/regional/
+npm ci --prefix dist/regional --omit=dev --ignore-scripts
 go run ./tools/mkicons build/icons
 
 # go-winres writes rsrc_windows_*.syso next to main.go; the Go linker picks them up.

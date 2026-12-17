@@ -2,6 +2,6 @@
   "name": "karnize-regional-browser",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "test": "node --test launcher.test.mjs" },
+  "scripts": { "test": "node --test launcher.test.mjs panel.test.mjs" },
   "dependencies": { "playwright": "1.61.1" }
 }

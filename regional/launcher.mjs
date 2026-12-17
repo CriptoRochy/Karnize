@@ -1,16 +1,26 @@
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 
+export function parseHappEndpoint(proxy) {
+  const match = /^(http|socks5):\/\/(127(?:\.(?:0|[1-9][0-9]{0,2})){3}|\[[a-f\d:]+\]):(\d+)$/i.exec(proxy.trim());
+  const invalid = 'Configure a loopback Happ HTTP or SOCKS5 proxy';
+  if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) throw new Error(invalid);
+  let host;
+  try {
+    host = new URL(`http://${match[2]}`).hostname;
+  } catch {
+    throw new Error(invalid);
+  }
+  if (!host.startsWith('127.') && host !== '[::1]') throw new Error(invalid);
+  return `${match[1].toLowerCase()}://${host}:${Number(match[3])}`;
+}
+
 export async function openRegion({ directory, target, proxy, profile }, browser = { channel: 'msedge' }) {
   const url = new URL(target);
-  const endpoint = new URL(proxy);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port === '0') {
     throw new Error('Invalid web address');
   }
-  if (!['http:', 'socks5:'].includes(endpoint.protocol) ||
-      !['127.0.0.1', '[::1]'].includes(endpoint.hostname) || endpoint.username || endpoint.password) {
-    throw new Error('Configure a loopback Happ HTTP or SOCKS5 proxy');
-  }
+  const endpoint = parseHappEndpoint(proxy);
   const context = await chromium.launchPersistentContext(directory, {
     ...browser,
     headless: browser.headless ?? false,
@@ -18,7 +28,7 @@ export async function openRegion({ directory, target, proxy, profile }, browser 
     locale: profile.locale,
     timezoneId: profile.timezone,
     geolocation: profile.location ?? undefined,
-    proxy: { server: endpoint.origin === 'null' ? endpoint.href : endpoint.origin, bypass: '<-loopback>' },
+    proxy: { server: endpoint, bypass: '<-loopback>' },
     args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'],
     timeout: 15000,
   });
