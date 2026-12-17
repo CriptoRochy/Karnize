@@ -32,6 +32,7 @@ test('regional browser settings, storage separation and proxy without fallback',
   t.after(() => proxy.server.close());
   const browser = {
     headless: true,
+    ...(process.env.KARNIZE_TEST_CHANNEL ? { channel: process.env.KARNIZE_TEST_CHANNEL } : {}),
     ...(process.env.KARNIZE_TEST_CHROMIUM ? {
       executablePath: process.env.KARNIZE_TEST_CHROMIUM, chromiumSandbox: false,
     } : {}),

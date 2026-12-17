@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/img/icon.png" width="112" alt="Karnize"></p>
 
+**Региональная среда Windows** — [настройка Edge с Happ, запуск EXE через Sandboxie и сборка](docs/regional-sandbox.md).
+
 <h1 align="center">Karnize</h1>
 
 <p align="center"><b>Kill switch для программ.</b> Упал VPN, сменилась сеть или IP - Karnize мгновенно ставит выбранные программы на паузу, а если разрешённый адрес не вернулся, закрывает их.</p>

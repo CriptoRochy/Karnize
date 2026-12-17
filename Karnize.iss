@@ -40,6 +40,9 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "regional\launcher.mjs"; DestDir: "{app}\regional"; Flags: ignoreversion
+Source: "regional\package.json"; DestDir: "{app}\regional"; Flags: ignoreversion
+Source: "regional\package-lock.json"; DestDir: "{app}\regional"; Flags: ignoreversion
 Source: "docs\LICENSE-tailscale-wf"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#KarnizeIcon}"; DestDir: "{app}"; DestName: "Karnize.ico"; Flags: ignoreversion
 Source: "{#KarnizeExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
