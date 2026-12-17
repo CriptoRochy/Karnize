@@ -37,6 +37,9 @@ test('regional form keeps edits and routes keyboard actions during state polling
     const preset = page.locator('[name=preset]');
     await page.waitForSelector('[name=locale]:enabled');
     assert.equal(await preset.inputValue(), 'Canada');
+    await page.locator('[name=location]').check();
+    assert.equal(await page.locator('[name=latitude]').inputValue(), '49.2827');
+    await page.locator('[name=location]').uncheck();
     await preset.selectOption('Germany');
     await locale.fill('fr-CA');
     assert.equal(await preset.inputValue(), '');
@@ -44,6 +47,12 @@ test('regional form keeps edits and routes keyboard actions during state polling
     await page.waitForSelector('.badge.frozen');
     assert.equal(await locale.inputValue(), 'fr-CA');
     assert.equal(await locale.evaluate(el => el === document.activeElement), true);
+    await page.getByText('Есть несохранённые изменения.').waitFor();
+    await page.evaluate(() => { location.hash = 'settings'; });
+    await page.waitForURL('**/#settings');
+    await page.evaluate(() => { location.hash = 'regional'; });
+    await page.waitForSelector('[name=locale]:enabled');
+    assert.equal(await locale.inputValue(),'fr-CA');
     const url = page.locator('[name=url]');
     await url.fill('https://example.test/?private=1');
     await locale.press('Enter');

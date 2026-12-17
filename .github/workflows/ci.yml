@@ -149,6 +149,7 @@ jobs:
             $path = $_.FullName.Substring($base.Length + 1).Replace([char]92, [char]47)
             "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $path"
           }
+          $lines | Where-Object { $_ -match 'Setup-x64\.exe$' } | Write-Output
           [IO.File]::WriteAllText((Join-Path $base 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
 
       - name: Windows installer package

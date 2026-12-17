@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -14,14 +13,12 @@ import (
 	"github.com/CriptoRochy/Karnize/internal/regional"
 )
 
-func regionalPath() string { return filepath.Join(app.Dir(), "region.json") }
-
 func regionProfile() map[string]any {
-	p, err := regional.Load(regionalPath())
+	list, err := regional.ReadProfiles(app.Dir())
 	if err != nil {
 		return map[string]any{"profile": regional.Default(), "error": err.Error()}
 	}
-	return map[string]any{"profile": p}
+	return map[string]any{"profile": list.Current().Settings, "profiles": list}
 }
 
 func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -36,6 +33,8 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	var action struct {
 		Action  string           `json:"action"`
 		Target  string           `json:"target"`
+		ID      string           `json:"id"`
+		Name    string           `json:"name"`
 		Box     string           `json:"box"`
 		Profile regional.Profile `json:"profile"`
 	}
@@ -48,13 +47,28 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	target := strings.TrimSpace(action.Target)
 	var err error
 	switch action.Action {
-	case "save":
-		err = regional.Save(regionalPath(), action.Profile)
+	case "save", "select", "create", "import", "remove":
+		var list regional.Profiles
+		list, err = regional.UpdateProfiles(app.Dir(), action.Action, action.ID, action.Name, action.Profile)
+		if err == nil {
+			writeJSON(w, map[string]any{"profile": list.Current().Settings, "profiles": list})
+			return
+		}
 	case "web":
 		if err = action.Profile.Validate(); err == nil {
+			list, loadErr := regional.ReadProfiles(app.Dir())
+			if loadErr != nil {
+				respondError(http.StatusInternalServerError, loadErr.Error())
+				return
+			}
+			current := list.Current()
+			if action.ID != current.ID {
+				respondError(http.StatusConflict, "active profile changed; reopen the regional panel")
+				return
+			}
 			proxy := s.G.Snapshot(time.Now()).Config.HappProxy
 			var result regional.LaunchResult
-			result, err = s.browser.Launch(ctx, app.Dir(), target, proxy, action.Profile)
+			result, err = s.browser.Launch(ctx, current.Directory(app.Dir()), target, proxy, action.Profile)
 			if err == nil {
 				writeJSON(w, result)
 				return

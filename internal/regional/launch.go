@@ -19,8 +19,9 @@ import (
 )
 
 type LaunchResult struct {
-	Observed *Profile `json:"observed,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	HTTPStatus int      `json:"httpStatus,omitempty"`
+	Observed   *Profile `json:"observed,omitempty"`
+	Error      string   `json:"error,omitempty"`
 }
 
 type Browser struct {
@@ -28,7 +29,7 @@ type Browser struct {
 	active bool
 }
 
-func (b *Browser) Launch(lifetime context.Context, data, target, proxy string, p Profile) (LaunchResult, error) {
+func (b *Browser) Launch(lifetime context.Context, directory, target, proxy string, p Profile) (LaunchResult, error) {
 	if runtime.GOOS != "windows" {
 		return LaunchResult{}, errors.New("regional launch is available on Windows")
 	}
@@ -61,10 +62,6 @@ func (b *Browser) Launch(lifetime context.Context, data, target, proxy string, p
 	node, err := exec.LookPath("node.exe")
 	if err != nil {
 		return LaunchResult{}, errors.New("install Node.js and add it to PATH")
-	}
-	directory, err := StorageDirectory(data, p)
-	if err != nil {
-		return LaunchResult{}, err
 	}
 	p = p.canonical()
 	if err := os.MkdirAll(directory, 0o700); err != nil {

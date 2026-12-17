@@ -14,8 +14,9 @@ import (
 const httpTimeout = 4 * time.Second
 
 type happObservation struct {
-	proxy string
-	ips   []string
+	proxy   string
+	ips     []string
+	elapsed time.Duration
 }
 
 func (r *Runner) probe(id uint64, c *config.Config) func() {
@@ -93,6 +94,14 @@ func (r *Runner) collectProbe(ctx context.Context, c *config.Config) guard.Probe
 	return res
 }
 
+// CheckHapp requests a probe without blocking the panel or starting another worker.
+func (r *Runner) CheckHapp() {
+	select {
+	case r.happRequests <- struct{}{}:
+	default:
+	}
+}
+
 // watchHapp keeps checking the configured endpoint after Happ restarts.
 func (r *Runner) watchHapp() {
 	ticker := time.NewTicker(time.Second)
@@ -100,33 +109,39 @@ func (r *Runner) watchHapp() {
 	var previous string
 	var next time.Time
 	for {
+		var now time.Time
+		manual := false
 		select {
 		case <-r.ctx.Done():
 			return
-		case now := <-ticker.C:
-			value := r.G.HappProxy()
-			if value == "" || value == previous && now.Before(next) {
-				previous = value
-				continue
-			}
-			previous, next = value, now.Add(10*time.Second)
-			proxy, err := config.ParseHappProxy(value)
-			if err != nil {
-				continue
-			}
-			result, err := netwatch.HappIP(r.ctx, proxy, httpTimeout)
-			if r.ctx.Err() != nil {
-				return
-			}
-			var ips []string
-			if err == nil {
-				ips = append([]string{result.IP}, result.Others...)
-			}
-			select {
-			case r.happResults <- happObservation{proxy: value, ips: ips}:
-			case <-r.ctx.Done():
-				return
-			}
+		case <-r.happRequests:
+			now, manual = time.Now(), true
+		case now = <-ticker.C:
+		}
+		value := r.G.HappProxy()
+		if value == "" || !manual && value == previous && now.Before(next) {
+			previous = value
+			continue
+		}
+		previous, next = value, now.Add(10*time.Second)
+		proxy, err := config.ParseHappProxy(value)
+		if err != nil {
+			continue
+		}
+		r.G.StartHappProbe(now, value)
+		started := time.Now()
+		result, err := r.probeHapp(r.ctx, proxy, httpTimeout)
+		if r.ctx.Err() != nil {
+			return
+		}
+		var ips []string
+		if err == nil {
+			ips = append([]string{result.IP}, result.Others...)
+		}
+		select {
+		case r.happResults <- happObservation{proxy: value, ips: ips, elapsed: time.Since(started)}:
+		case <-r.ctx.Done():
+			return
 		}
 	}
 }

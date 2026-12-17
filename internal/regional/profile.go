@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"golang.org/x/net/idna"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -167,7 +169,25 @@ func WebURL(target string) error {
 			return errors.New("website port must be between 1 and 65535")
 		}
 	}
+	host := u.Hostname()
+	if _, err := netip.ParseAddr(host); err != nil {
+		ascii, err := idna.Lookup.ToASCII(host)
+		parts := strings.Split(strings.TrimSuffix(ascii, "."), ".")
+		if err != nil || ascii == "" || strings.HasPrefix(u.Host, "[") || numericURLLabel(parts[len(parts)-1]) {
+			return errors.New("invalid website hostname")
+		}
+	}
 	return nil
+}
+
+func numericURLLabel(label string) bool {
+	if label == "" {
+		return true
+	}
+	if strings.Trim(label, "0123456789") == "" {
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(label), "0x") && strings.Trim(strings.ToLower(label[2:]), "0123456789abcdef") == ""
 }
 
 var boxName = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)

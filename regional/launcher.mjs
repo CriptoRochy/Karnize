@@ -41,12 +41,28 @@ export async function openRegion({ directory, target, proxy, profile }, browser 
   try {
     if (profile.location) await context.grantPermissions(['geolocation'], { origin: url.origin });
     const page = context.pages()[0] ?? await context.newPage();
-    await page.goto(url.href, { waitUntil: 'commit', timeout: 15000 });
+    let navigationStatus = 0;
+    const captureResponse = response => {
+      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+        navigationStatus = response.status();
+      }
+    };
+    page.on('response', captureResponse);
+    let response;
+    try {
+      response = await page.goto(url.href, { waitUntil: 'commit', timeout: 15000 });
+    } catch (error) {
+      // Chromium aborts a navigation that deliberately has no response body.
+      if ((navigationStatus !== 204 && navigationStatus !== 205) || !error.message.includes('ERR_ABORTED')) throw error;
+    } finally {
+      page.off('response', captureResponse);
+    }
+    const httpStatus = response?.status() ?? navigationStatus;
     const observed = await page.evaluate(() => ({
       locale: navigator.language,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }));
-    return { context, observed };
+    return { context, observed, httpStatus };
   } catch (error) {
     await context.close();
     throw error;
@@ -57,10 +73,10 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
   try {
-    const { context, observed } = await openRegion(JSON.parse(input));
+    const { context, observed, httpStatus } = await openRegion(JSON.parse(input));
     // Capture the close event before notifying the caller.
     const closed = new Promise(resolve => context.once('close', resolve));
-    process.stdout.write(JSON.stringify({ observed }) + '\n');
+    process.stdout.write(JSON.stringify({ observed, httpStatus }) + '\n');
     await closed;
   } catch (error) {
     const message = error.message;

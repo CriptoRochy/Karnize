@@ -77,3 +77,34 @@ test('validates numeric loopback proxy endpoints', async () => {
     assert.throws(() => parseHappEndpoint(proxy), /loopback/);
   }
 });
+
+test('reports the final HTTP response without hiding the error page', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'karnize-response-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const proxy = await listen((req, res) => {
+    if (req.url.endsWith('/redirect')) {
+      res.writeHead(302, {Location:'http://example.test/failure'});
+    } else if (req.url.endsWith('/empty')) {
+      res.writeHead(204);
+    } else {
+      res.writeHead(502, {'Content-Type':'text/html'});
+    }
+    res.end('<title>QA response</title>');
+  });
+  t.after(() => proxy.server.close());
+  const r = await openRegion({ directory:dir, target:'http://example.test/redirect', proxy:proxy.url,
+    profile:{locale:'de-DE', timezone:'Europe/Berlin'} },
+  {headless:true, channel:process.env.KARNIZE_TEST_CHANNEL,
+    executablePath:process.env.KARNIZE_TEST_CHROMIUM, chromiumSandbox:!process.env.KARNIZE_TEST_CHROMIUM});
+  try {
+    assert.equal(r.httpStatus,502);
+    assert.equal(await r.context.pages()[0].title(),'QA response');
+    assert.equal(r.observed.locale,'de-DE');
+  } finally { await r.context.close(); }
+  const empty = await openRegion({ directory:dir, target:'http://example.test/empty', proxy:proxy.url,
+    profile:{locale:'de-DE', timezone:'Europe/Berlin'} },
+  {headless:true, channel:process.env.KARNIZE_TEST_CHANNEL,
+    executablePath:process.env.KARNIZE_TEST_CHROMIUM, chromiumSandbox:!process.env.KARNIZE_TEST_CHROMIUM});
+  try { assert.equal(empty.httpStatus,204); } finally { await empty.context.close(); }
+
+});

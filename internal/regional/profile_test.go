@@ -34,7 +34,7 @@ func TestProfileRoundTrip(t *testing.T) {
 }
 
 func TestTargets(t *testing.T) {
-	for _, target := range []string{"file:///a", "https://user:pass@example.com", "https:///a", "javascript:alert(1)", "https://example.com:99999", "https://example.com:0", "https://example.com:"} {
+	for _, target := range []string{"file:///a", "https://user:pass@example.com", "https:///a", "javascript:alert(1)", "https://999.999.999.999/", "https://example.com:99999", "https://example.com:0", "https://example.com:"} {
 		if WebURL(target) == nil {
 			t.Errorf("accepted %q", target)
 		}
@@ -94,5 +94,58 @@ func TestCanonicalProfileMigratesLegacyDirectory(t *testing.T) {
 	}
 	if marker, err := os.ReadFile(filepath.Join(dir, "marker")); err != nil || string(marker) != "session" {
 		t.Fatalf("legacy data missing: %q, %v", marker, err)
+	}
+}
+
+func TestNamedProfilesPreserveExactLegacySession(t *testing.T) {
+	dir := t.TempDir()
+	old := Default()
+	old.Locale = "en_CA"
+	path := filepath.Join(dir, "region.json")
+	if err := os.WriteFile(path, []byte(`{"locale":"en_CA","timezone":"America/Vancouver"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Profile{old, Default()} {
+		loc := filepath.Join(dir, "regional-edge", p.legacyStorageKey())
+		if err := os.MkdirAll(loc, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(loc, "session"), []byte(p.Locale), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := ReadProfiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := list.Current()
+	if len(list.Items) != 2 || current.Legacy != old.legacyStorageKey() {
+		t.Fatalf("wrong migration: %+v", list)
+	}
+	old.Locale = "de-DE"
+	if _, err := UpdateProfiles(dir, "save", current.ID, "Changed", old); err != nil {
+		t.Fatal(err)
+	}
+	list, err = ReadProfiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list.Current().ID != current.ID || list.Current().Directory(dir) != current.Directory(dir) {
+		t.Fatalf("session changed: %+v", list)
+	}
+	for _, item := range list.Items {
+		if _, err := os.Stat(filepath.Join(item.Directory(dir), "session")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	newList, err := UpdateProfiles(dir, "create", "", "Clean", Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newList.Items) != 3 || newList.Current().Legacy != "" {
+		t.Fatalf("not independent: %+v", newList)
 	}
 }

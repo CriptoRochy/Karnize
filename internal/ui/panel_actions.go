@@ -114,6 +114,10 @@ func (s *Server) apply(a action) error {
 		g.Pause(now, d)
 	case "unpause":
 		g.Unpause(now)
+	case "check_happ_now":
+		if s.CheckHapp != nil {
+			s.CheckHapp()
+		}
 	case "check_now":
 		g.CheckNow(now)
 	case "settings":

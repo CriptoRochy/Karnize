@@ -105,7 +105,7 @@ func run(tray, showPanel bool) {
 	r := app.NewRunner(ctx, cfg, created)
 	r.OnConfigError = func(err error) { app.Notify(ui.T("cfg.error.t"), ui.T("cfg.error.b", err)) }
 	stats := app.LoadStats()
-	srv := &ui.Server{G: r.G, Stats: stats, Version: version}
+	srv := &ui.Server{G: r.G, CheckHapp: r.CheckHapp, Stats: stats, Version: version}
 	panelErr := srv.Start(ctx)
 	if panelErr != nil {
 		app.Logf("panel server: %v", panelErr)

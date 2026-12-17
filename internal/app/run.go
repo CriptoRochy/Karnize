@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ type Runner struct {
 	G             *guard.Guard
 	results       chan guard.ProbeResult
 	happResults   chan happObservation
+	happRequests  chan struct{}
+	probeHapp     func(context.Context, *url.URL, time.Duration) (netwatch.IPResult, error)
 	geo           *netwatch.Geo
 	ctx           context.Context
 	modMu         sync.Mutex // save runs on the menu's goroutine too
@@ -32,7 +35,7 @@ type Runner struct {
 
 // firstRun says config.yaml was just created: the first IP seen becomes the allowed one.
 func NewRunner(ctx context.Context, cfg *config.Config, firstRun bool) *Runner {
-	r := &Runner{results: make(chan guard.ProbeResult, 4), happResults: make(chan happObservation), geo: netwatch.NewGeo(), ctx: ctx}
+	r := &Runner{results: make(chan guard.ProbeResult, 4), happResults: make(chan happObservation), happRequests: make(chan struct{}, 1), probeHapp: netwatch.HappIP, geo: netwatch.NewGeo(), ctx: ctx}
 	if st, err := os.Stat(ConfigPath()); err == nil {
 		r.cfgMod = st.ModTime()
 	}
@@ -77,7 +80,7 @@ func (r *Runner) Run() {
 		case res := <-r.results:
 			r.G.HandleProbe(time.Now(), res)
 		case res := <-r.happResults:
-			r.G.HandleHappProbe(time.Now(), res.proxy, res.ips)
+			r.G.HandleHappProbe(time.Now(), res.proxy, res.ips, res.elapsed)
 		case now := <-cp.C:
 			r.G.SetDeviceRouting(now, deviceroute.Status() == "active")
 			r.reloadIfEdited(now)
