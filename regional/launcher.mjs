@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 
 export function parseHappEndpoint(proxy) {
-  const match = /^(http|socks5):\/\/(127(?:\.(?:0|[1-9][0-9]{0,2})){3}|\[[a-f\d:]+\]):(\d+)$/i.exec(proxy.trim());
+  const match = /^(http|socks5):\/\/(127(?:\.(?:0|[1-9][0-9]{0,2})){3}|\[[a-f\d:.]+\]):(\d+)$/i.exec(proxy.trim());
   const invalid = 'Configure a loopback Happ HTTP or SOCKS5 proxy';
   if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) throw new Error(invalid);
   let host;
@@ -10,6 +10,12 @@ export function parseHappEndpoint(proxy) {
     host = new URL(`http://${match[2]}`).hostname;
   } catch {
     throw new Error(invalid);
+  }
+  const mapped = /^\[::ffff:(7f[0-9a-f]{2}):([0-9a-f]{1,4})\]$/.exec(host);
+  if (mapped) {
+    const upper = Number.parseInt(mapped[1], 16);
+    const lower = Number.parseInt(mapped[2], 16);
+    host = `127.${upper & 255}.${lower >> 8}.${lower & 255}`;
   }
   if (!host.startsWith('127.') && host !== '[::1]') throw new Error(invalid);
   return `${match[1].toLowerCase()}://${host}:${Number(match[3])}`;
