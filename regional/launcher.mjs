@@ -1,0 +1,59 @@
+import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+
+export async function openRegion({ directory, target, proxy, profile }, browser = { channel: 'msedge' }) {
+  const url = new URL(target);
+  const endpoint = new URL(proxy);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Invalid web address');
+  }
+  if (!['http:', 'socks5:'].includes(endpoint.protocol) ||
+      !['127.0.0.1', '[::1]'].includes(endpoint.hostname) || endpoint.username || endpoint.password) {
+    throw new Error('Configure a loopback Happ HTTP or SOCKS5 proxy');
+  }
+  const context = await chromium.launchPersistentContext(directory, {
+    ...browser,
+    headless: browser.headless ?? false,
+    chromiumSandbox: browser.chromiumSandbox ?? true,
+    locale: profile.locale,
+    timezoneId: profile.timezone,
+    geolocation: profile.location ?? undefined,
+    proxy: { server: endpoint.origin === 'null' ? endpoint.href : endpoint.origin, bypass: '<-loopback>' },
+    args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'],
+    timeout: 15000,
+  });
+  try {
+    if (profile.location) await context.grantPermissions(['geolocation'], { origin: url.origin });
+    const page = context.pages()[0] ?? await context.newPage();
+    await page.goto(url.href, { waitUntil: 'commit', timeout: 15000 });
+    const observed = await page.evaluate(() => ({
+      locale: navigator.language,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }));
+    return { context, observed };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
+async function main() {
+  let input = '';
+  for await (const chunk of process.stdin) input += chunk;
+  try {
+    const { context, observed } = await openRegion(JSON.parse(input));
+    // Capture the close event before notifying the caller.
+    const closed = new Promise(resolve => context.once('close', resolve));
+    process.stdout.write(JSON.stringify({ observed }) + '\n');
+    await closed;
+  } catch (error) {
+    const message = error.message;
+    const code = message.match(/net::(ERR_[A-Z_]+)/)?.[1];
+    const reason = code ? `Navigation failed via the configured proxy (${code})`
+      : 'Failed to start the regional Edge profile. Check Edge, the proxy and profile settings.';
+    process.stdout.write(JSON.stringify({ error: reason }) + '\n');
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

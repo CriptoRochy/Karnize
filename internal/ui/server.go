@@ -17,6 +17,7 @@ import (
 
 	"github.com/CriptoRochy/Karnize/internal/app"
 	"github.com/CriptoRochy/Karnize/internal/guard"
+	"github.com/CriptoRochy/Karnize/internal/regional"
 )
 
 //go:embed panel
@@ -27,6 +28,7 @@ var panelFiles embed.FS
 // only), so neither another site in a browser nor another user can reach it.
 type Server struct {
 	traffic trafficMonitor
+	browser regional.Browser
 	G       *guard.Guard
 	Stats   *app.Stats
 	Version string
@@ -85,6 +87,12 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/countries", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, countryList()) })
 	mux.HandleFunc("POST /api/do", s.do)
+	mux.HandleFunc("GET /api/region", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, regionProfile())
+	})
+	mux.HandleFunc("POST /api/region", func(w http.ResponseWriter, r *http.Request) {
+		s.regionAction(ctx, w, r)
+	})
 	mux.HandleFunc("POST /api/happ-profile", happProfile)
 
 	srv := &http.Server{Handler: s.guardRequest(mux), ReadHeaderTimeout: 5 * time.Second}

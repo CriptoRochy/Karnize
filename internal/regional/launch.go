@@ -1,0 +1,157 @@
+package regional
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/CriptoRochy/Karnize/internal/config"
+)
+
+type LaunchResult struct {
+	Observed *Profile `json:"observed,omitempty"`
+	Error    string   `json:"error,omitempty"`
+}
+
+type Browser struct {
+	mu     sync.Mutex
+	active bool
+}
+
+func (b *Browser) Launch(lifetime context.Context, data, target, proxy string, p Profile) (LaunchResult, error) {
+	if runtime.GOOS != "windows" {
+		return LaunchResult{}, errors.New("regional launch is available on Windows")
+	}
+	if err := WebURL(target); err != nil {
+		return LaunchResult{}, err
+	}
+	u, err := config.ParseHappProxy(proxy)
+	if err != nil || u == nil {
+		return LaunchResult{}, errors.New("configure the local Happ proxy in Karnize settings")
+	}
+	conn, err := net.DialTimeout("tcp", u.Host, 2*time.Second)
+	if err != nil {
+		return LaunchResult{}, errors.New("Happ proxy is unavailable")
+	}
+	_ = conn.Close()
+
+	exe, err := os.Executable()
+	if err != nil {
+		return LaunchResult{}, err
+	}
+	launcher := filepath.Join(filepath.Dir(exe), "regional", "launcher.mjs")
+	if _, err := os.Stat(launcher); err != nil {
+		return LaunchResult{}, errors.New("regional browser files are missing beside Karnize")
+	}
+	node, err := exec.LookPath("node.exe")
+	if err != nil {
+		return LaunchResult{}, errors.New("install Node.js and add it to PATH")
+	}
+	directory := filepath.Join(data, "regional-edge", p.StorageKey())
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return LaunchResult{}, err
+	}
+	input, err := json.Marshal(map[string]any{"directory": directory, "target": target, "proxy": u.String(), "profile": p})
+	if err != nil {
+		return LaunchResult{}, err
+	}
+
+	b.mu.Lock()
+	if b.active {
+		b.mu.Unlock()
+		return LaunchResult{}, errors.New("close the open regional browser before launching again")
+	}
+	b.active = true
+	b.mu.Unlock()
+	reset := func() {
+		b.mu.Lock()
+		b.active = false
+		b.mu.Unlock()
+	}
+	ctx, cancel := context.WithCancel(lifetime)
+	cmd := exec.CommandContext(ctx, node, launcher)
+	cmd.Stdin = bytes.NewReader(input)
+	output, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		cancel()
+		reset()
+		return LaunchResult{}, err
+	}
+	results := make(chan LaunchResult, 1)
+	go func() {
+		defer reset()
+		defer cancel()
+		scanner := bufio.NewScanner(output)
+		var result LaunchResult
+		if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &result) != nil {
+			result.Error = "The browser launcher did not respond. Run npm ci in the regional directory."
+		}
+		results <- result
+		_ = output.Close()
+		_ = cmd.Wait()
+	}()
+	timer := time.NewTimer(35 * time.Second)
+	defer timer.Stop()
+	select {
+	case result := <-results:
+		if result.Error != "" {
+			return LaunchResult{}, errors.New(result.Error)
+		}
+		if result.Observed == nil {
+			return LaunchResult{}, errors.New("browser returned no regional diagnostics")
+		}
+		return result, nil
+	case <-timer.C:
+		cancel()
+		return LaunchResult{}, errors.New("regional browser startup timed out")
+	case <-lifetime.Done():
+		return LaunchResult{}, lifetime.Err()
+	}
+}
+
+func LaunchNative(target, box string) error {
+	if runtime.GOOS != "windows" {
+		return errors.New("Sandboxie launch is available on Windows")
+	}
+	args, err := NativeArgs(target, box)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("EXE file was not found")
+	}
+	for _, base := range []string{os.Getenv("ProgramW6432"), os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
+		if base == "" {
+			continue
+		}
+		for _, folder := range []string{"Sandboxie-Plus", "Sandboxie"} {
+			starter := filepath.Join(base, folder, "Start.exe")
+			if info, err := os.Stat(starter); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, starter, args...)
+			cmd.Dir = filepath.Dir(target)
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("Sandboxie did not confirm launch: %w", err)
+			}
+			return nil
+		}
+	}
+	return errors.New("install Sandboxie Plus in its standard Program Files location")
+}

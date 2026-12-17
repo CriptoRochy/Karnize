@@ -5,6 +5,7 @@
 
 const L = {
   ru: {
+    regional: "Региональная среда",
     last_minute: "Последняя минута", traffic: "Анализ трафика", lead_traffic: "Физические сетевые адаптеры Windows · обновление каждые 2 секунды", rx: "Приём", tx: "Отдача", total_rx: "Всего принято", total_tx: "Всего отправлено", traffic_wait: "Ожидание данных адаптеров", auto_update: "Автоустановка релизов GitHub", auto_update_hint: "При включённой проверке обновлений Karnize установит новый релиз и перезапустится.",
     overview: "Обзор", apps: "Приложения", allow: "Разрешено", networks: "Сети", stats: "Статистика",
     happ_routing: "Маршрутизация Happ", lead_happ_routing: "Профиль для импорта в Happ Desktop. По одному домену в строке. Маска *.example.com включает только поддомены. Остальные адреса идут через прокси.",
@@ -56,6 +57,7 @@ const L = {
     history_empty: "Пока ничего не случилось", paused_until: "Пауза до", paused_forever: "Пауза до перезапуска",
   },
   en: {
+    regional: "Regional environment",
     last_minute: "Last minute", traffic: "Traffic analysis", lead_traffic: "Physical Windows network adapters · sampled every 2 seconds", rx: "Download", tx: "Upload", total_rx: "Total received", total_tx: "Total sent", traffic_wait: "Waiting for adapter data", auto_update: "Install GitHub releases automatically", auto_update_hint: "With update checks enabled, Karnize installs the new release and restarts.",
     overview: "Overview", apps: "Apps", allow: "Allowed", networks: "Networks", stats: "Statistics",
     happ_routing: "Happ routing", lead_happ_routing: "Profile to import into Happ Desktop. Enter one domain per line. A mask such as *.example.com covers subdomains only. Unmatched addresses use the proxy.",
@@ -109,6 +111,7 @@ const L = {
 };
 
 const ICONS = {
+  regional: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   traffic: '<path d="M7 3v16m-4-4 4 4 4-4m6 6V5m-4 4 4-4 4 4"/>',
   overview: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -127,7 +130,7 @@ const ICONS = {
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const PAGES = ["overview", "traffic", "apps", "allow", "happ_routing", "networks", "stats", "history", "settings", "about"];
+const PAGES = ["overview", "traffic", "apps", "allow", "happ_routing", "regional", "networks", "stats", "history", "settings", "about"];
 let S = null; // last state
 let page = (location.hash || "#overview").slice(1);
 let countries = [];
@@ -498,23 +501,24 @@ document.addEventListener("submit", async (event) => {
   }
 });
 
-const RENDER = { overview, traffic, apps, allow, happ_routing, networks, stats, history, settings, about };
+const RENDER = { overview, traffic, apps, allow, happ_routing, regional, networks, stats, history, settings, about };
 
 function nav() {
   const bad = S.status === "frozen" || S.status === "blocked";
-  document.getElementById("nav").innerHTML = PAGES.filter(p => p !== "traffic" || S.goos === "windows").map((p) =>
+  document.getElementById("nav").innerHTML = PAGES.filter(p => !["traffic", "regional"].includes(p) || S.goos === "windows").map((p) =>
     `<a href="#${p}" class="${p === page ? "on" : ""}">${svg(p)}<span>${t(p)}</span>${p === "overview" && bad ? `<span class="badge ${S.status}">!</span>` : ""}</a>`).join("");
   document.getElementById("ver").textContent = S.version;
 }
 
 function render() {
-  if (!PAGES.includes(page)) page = "overview";
+  if (!PAGES.includes(page) || (page === "regional" && S.goos !== "windows")) page = "overview";
   document.documentElement.lang = S.lang;
   nav();
   const main = document.getElementById("main");
   const keep = main.scrollTop;
   main.innerHTML = `<div class="page"><h1>${t(page)}</h1><p class="lead">${t("lead_" + page) === "lead_" + page ? "" : t("lead_" + page)}</p>${RENDER[page]()}</div>`;
   main.scrollTop = keep;
+  if (page === "regional") loadRegionalForm();
 }
 
 // Re-render on changes, but never under the user's fingers.
@@ -523,7 +527,7 @@ async function refresh(force = false) {
     const r = await fetch("/api/state");
     if (!r.ok) return;
     const txt = await r.text();
-    if (!force && txt === lastJSON) return;
+    if (!force && (txt === lastJSON || (page === "regional" && document.getElementById("regional-form")))) return;
     const a = document.activeElement;
     if (!force && a && a.closest("main") && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA")) return;
     lastJSON = txt;

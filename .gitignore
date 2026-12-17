@@ -2,3 +2,5 @@ dist/
 build/
 *.syso
 .DS_Store
+
+regional/node_modules/

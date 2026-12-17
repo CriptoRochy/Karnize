@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { openRegion } from './launcher.mjs';
+
+async function listen(handler) {
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+test('regional browser settings, storage separation and proxy without fallback', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'karnize-region-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let directHits = 0;
+  let language;
+  const site = await listen((_, res) => {
+    directHits++;
+    res.end('direct');
+  });
+  t.after(() => site.server.close());
+  const proxy = await listen((req, res) => {
+    language = req.headers['accept-language'];
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<title>proxied</title>');
+  });
+  t.after(() => proxy.server.close());
+  const browser = {
+    headless: true,
+    ...(process.env.KARNIZE_TEST_CHROMIUM ? {
+      executablePath: process.env.KARNIZE_TEST_CHROMIUM, chromiumSandbox: false,
+    } : {}),
+  };
+  const profile = { locale: 'de-DE', timezone: 'Europe/Berlin', location: { latitude: 52.52, longitude: 13.405 } };
+  const input = { target: site.url, proxy: proxy.url, profile, directory: join(dir, 'first') };
+  const first = await openRegion(input, browser);
+  try {
+    assert.deepEqual(first.observed, { locale: 'de-DE', timezone: 'Europe/Berlin' });
+    assert.match(language, /^de-DE/i);
+    const page = first.context.pages()[0];
+    assert.equal(await page.title(), 'proxied');
+    const location = await page.evaluate(() => new Promise((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }), reject,
+        { timeout: 5000 })));
+    assert.deepEqual(location, profile.location);
+    await page.evaluate(() => localStorage.setItem('test', 'persisted'));
+  } finally {
+    await first.context.close();
+  }
+  for (const [directory, expected] of [[input.directory, 'persisted'], [join(dir, 'other'), null]]) {
+    const { context } = await openRegion({ ...input, directory }, browser);
+    try {
+      assert.equal(await context.pages()[0].evaluate(() => localStorage.getItem('test')), expected);
+    } finally {
+      await context.close();
+    }
+  }
+  await new Promise(resolve => proxy.server.close(resolve));
+  await assert.rejects(openRegion(input, browser), /ERR_PROXY_CONNECTION_FAILED/);
+  assert.equal(directHits, 0);
+});

@@ -194,3 +194,25 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .happ-field[hidden] { display: none; }
 .happ-profile .btn { justify-self: start; }
 .happ-field textarea { width: 100%; resize: vertical; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+
+.regional-form fieldset {
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  margin: 0 0 1rem;
+  border: 1px solid currentColor;
+  border-radius: .75rem;
+}
+.regional-form label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.regional-form label input:not([type="checkbox"]), .regional-form select {
+  width: min(60%, 25rem);
+}
+.regional-form output {
+  display: block;
+  overflow-wrap: anywhere;
+}

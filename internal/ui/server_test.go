@@ -164,3 +164,20 @@ func TestHappPanelAPI(t *testing.T) {
 		t.Fatalf("conflicting rules accepted: %d", status)
 	}
 }
+
+func TestRegionRejectsUnauthenticatedLaunch(t *testing.T) {
+	_, info, _ := startServer(t)
+	req, err := http.NewRequest(http.MethodPost, info.URL+"api/region", strings.NewReader(`{"action":"native"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", strings.TrimSuffix(info.URL, "/"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated regional launch returned %d", resp.StatusCode)
+	}
+}
