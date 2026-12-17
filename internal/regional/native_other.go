@@ -1,0 +1,17 @@
+//go:build !windows
+
+package regional
+
+import (
+	"context"
+	"errors"
+	"os"
+)
+
+func PickExecutable() (string, error)  { return "", errors.New("the EXE dialog requires Windows") }
+func ListSandboxes() ([]string, error) { return nil, errors.New("Sandboxie requires Windows") }
+func ConfirmedNativeLaunch(ctx context.Context, target, box string) (NativeResult, error) {
+	return NativeResult{}, errors.New("Sandboxie requires Windows")
+}
+
+func replaceProfileFile(source, target string) error { return os.Rename(source, target) }

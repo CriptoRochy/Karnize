@@ -140,6 +140,27 @@ func LaunchNative(target, box string) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return errors.New("EXE file was not found")
 	}
+	starter, err := sandboxieStarter()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, starter, args...)
+	cmd.Dir = filepath.Dir(target)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("Sandboxie did not accept launch: %w", err)
+	}
+	return nil
+}
+
+type NativeResult struct {
+	Box    string `json:"box"`
+	Status string `json:"status"`
+	PID    uint32 `json:"pid,omitempty"`
+}
+
+func sandboxieStarter() (string, error) {
 	for _, base := range []string{os.Getenv("ProgramW6432"), os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
 		if base == "" {
 			continue
@@ -149,15 +170,8 @@ func LaunchNative(target, box string) error {
 			if info, err := os.Stat(starter); err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, starter, args...)
-			cmd.Dir = filepath.Dir(target)
-			if err := cmd.Run(); err != nil {
-				return fmt.Errorf("Sandboxie did not confirm launch: %w", err)
-			}
-			return nil
+			return starter, nil
 		}
 	}
-	return errors.New("install Sandboxie Plus in its standard Program Files location")
+	return "", errors.New("install Sandboxie Plus in its standard Program Files location")
 }

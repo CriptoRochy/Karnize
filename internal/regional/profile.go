@@ -1,11 +1,13 @@
 package regional
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"golang.org/x/net/idna"
+	"math"
 	"net/netip"
 	"net/url"
 	"os"
@@ -23,6 +25,23 @@ import (
 type Location struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
+}
+
+func (l *Location) UnmarshalJSON(raw []byte) error {
+	var coords struct {
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&coords); err != nil {
+		return err
+	}
+	if coords.Latitude == nil || coords.Longitude == nil {
+		return errors.New("both latitude and longitude are required")
+	}
+	l.Latitude, l.Longitude = *coords.Latitude, *coords.Longitude
+	return nil
 }
 
 type Profile struct {
@@ -61,7 +80,7 @@ func (p Profile) Validate() error {
 	if _, err := time.LoadLocation(p.Timezone); err != nil || p.Timezone == "" || p.Timezone == "Local" {
 		return errors.New("enter an IANA time zone such as America/Vancouver")
 	}
-	if l := p.Location; l != nil && (l.Latitude < -90 || l.Latitude > 90 || l.Longitude < -180 || l.Longitude > 180) {
+	if l := p.Location; l != nil && (math.IsNaN(l.Latitude) || math.IsNaN(l.Longitude) || l.Latitude < -90 || l.Latitude > 90 || l.Longitude < -180 || l.Longitude > 180) {
 		return errors.New("latitude must be between −90 and 90 and longitude between −180 and 180")
 	}
 	return nil

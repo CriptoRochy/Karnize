@@ -1,6 +1,8 @@
 package regional
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -147,5 +149,57 @@ func TestNamedProfilesPreserveExactLegacySession(t *testing.T) {
 	}
 	if len(newList.Items) != 3 || newList.Current().Legacy != "" {
 		t.Fatalf("not independent: %+v", newList)
+	}
+}
+
+func TestProfileRecoveryAndConflicts(t *testing.T) {
+	dir := t.TempDir()
+	first, err := ReadProfiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := UpdateProfiles(dir, "import", "", "  default  ", Default(), first.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Current().Name != "default (2)" {
+		t.Fatal(second.Current().Name)
+	}
+	if _, err := UpdateProfiles(dir, "save", first.Active, "Stale", Default(), first.Revision); !errors.Is(err, ErrProfileConflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	if _, err := UpdateProfiles(dir, "save", second.Active, "DEFAULT", Default(), second.Revision); err == nil {
+		t.Fatal("duplicate rename accepted")
+	}
+	path := filepath.Join(dir, "profiles.json")
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadProfiles(dir); err == nil {
+		t.Fatal("damaged registry accepted")
+	}
+	recovered, err := RecoverProfiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Active != first.Active || recovered.Revision == first.Revision {
+		t.Fatalf("incorrect recovery: %+v", recovered)
+	}
+	copies, err := filepath.Glob(path + ".damaged-*")
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("damaged original not retained: %v %v", copies, err)
+	}
+}
+
+func TestLocationJSONRequiresBothCoordinates(t *testing.T) {
+	for _, raw := range []string{`{"latitude":0}`, `{"latitude":0,"longitude":null}`, `{"latitude":"0","longitude":0}`} {
+		var l Location
+		if json.Unmarshal([]byte(raw), &l) == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	var l Location
+	if err := json.Unmarshal([]byte(`{"latitude":0,"longitude":0}`), &l); err != nil {
+		t.Fatal(err)
 	}
 }

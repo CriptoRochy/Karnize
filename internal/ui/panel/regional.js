@@ -24,7 +24,7 @@ const regionPresets = {
   Russia: ["ru-RU", "Europe/Moscow", 55.7558, 37.6173],
 };
 
-let regionalDraft = null;
+const regionalDrafts = new Map();
 
 function regional() {
   const local = (ru, en) => S.lang === "en" ? en : ru;
@@ -38,6 +38,7 @@ function regional() {
       <label>${local("Профиль", "Profile")} <select id="regional-active"></select></label>
       <label>${local("Имя профиля", "Profile name")} <input id="regional-name" maxlength="80"></label>
       <button type="button" data-profile="create">${local("Создать", "Create")}</button>
+      <button type="button" data-profile="duplicate">${local("Дублировать настройки", "Duplicate settings")}</button>
       <button type="button" data-profile="remove">${local("Убрать из списка", "Remove from list")}</button>
       <button type="button" data-profile="export">${local("Экспорт настроек", "Export settings")}</button>
       <label>${local("Импорт настроек", "Import settings")} <input id="regional-import" type="file" accept=".json,application/json"></label>
@@ -54,6 +55,18 @@ function regional() {
       <label><input type="checkbox" name="location"> ${local("Тестовая геолокация для исходного сайта", "Test location for the initial site")}</label>
       <label>${local("Широта", "Latitude")} <input name="latitude" type="number" step="any" min="-90" max="90"></label>
       <label>${local("Долгота", "Longitude")} <input name="longitude" type="number" step="any" min="-180" max="180"></label>
+      <details>
+        <summary>${local("Карта геолокации", "Location map")}</summary>
+        <label>${local("Поиск города или страны", "Find a city or country")} <input id="regional-city" list="regional-cities"></label>
+        <datalist id="regional-cities">${Object.keys(regionPresets).map(city => `<option value="${city}"></option>`).join("")}</datalist>
+        <label>${local("Масштаб", "Zoom")} <input id="regional-map-zoom" type="range" min="1" max="4" step=".5" value="1"></label>
+        <div class="regional-map-viewport">
+          <button type="button" class="regional-map" aria-label="${local("Выбрать координаты. Используйте стрелки.", "Pick coordinates. Use the arrow keys.")}">
+            <img src="regional-map.png" alt="" draggable="false"><span data-map-pin hidden></span>
+          </button>
+        </div>
+        <small>Natural Earth · <span data-map-position></span></small>
+      </details>
       <label>URL <input name="url" type="url" placeholder="https://example.com"></label>
       <p>${local("Трафик браузера использует прокси Happ из настроек.", "Browser traffic uses the Happ proxy from Settings.")}</p>
       <button type="submit" name="action" value="save" formnovalidate>${local("Сохранить регион", "Save region")}</button>
@@ -64,12 +77,17 @@ function regional() {
     <fieldset disabled>
       <legend>${local("Приложение Windows через Sandboxie", "Windows app through Sandboxie")}</legend>
       <label>EXE <input name="exe" placeholder="C:\\Apps\\App.exe"></label>
-      <label>${local("Имя песочницы", "Sandbox name")} <input name="box" value="Karnize" maxlength="32"></label>
+      <button type="button" id="regional-browse">${local("Обзор…", "Browse…")}</button>
+      <label>${local("Имя песочницы", "Sandbox name")} <input name="box" value="Karnize" list="regional-boxes" maxlength="32"></label>
+      <datalist id="regional-boxes"></datalist>
+      <button type="button" id="regional-list-boxes">${local("Обновить список песочниц", "Refresh sandbox list")}</button>
       <p>${local("Приложение получает системный регион Windows. Маршрут задаётся отдельно в Windows или Happ.", "The app uses the Windows system region. Configure its route separately in Windows or Happ.")}</p>
       <button type="submit" name="action" value="native" formnovalidate>${local("Запустить EXE", "Launch EXE")}</button>
     </fieldset>
     </form>
     <button type="button" id="regional-discard" disabled>${local("Отменить изменения", "Discard changes")}</button>
+    <button type="button" id="regional-recover" hidden>${local("Восстановить из копии", "Restore backup")}</button>
+    <button type="button" id="regional-reload" hidden>${local("Перечитать профили", "Reload profiles")}</button>
     <output role="status"></output>
   </section>`;
 }
@@ -95,6 +113,9 @@ async function loadRegionalForm() {
   updateRegionalNetwork();
   let pending = false;
   let active = "";
+  let revision = "";
+  const recover = form.querySelector("#regional-recover");
+  const reload = form.querySelector("#regional-reload");
   let baseline;
   const manager = form.querySelector("#regional-profiles");
   const picker = form.querySelector("#regional-active");
@@ -107,26 +128,36 @@ async function loadRegionalForm() {
       } : null };
   }
   function changes() {
+    updatePin();
     if (!baseline) return;
     const profile = values();
     const dirty = JSON.stringify(profile) !== JSON.stringify(baseline.profile) || name.value !== baseline.name;
-    regionalDraft = dirty ? { id: active, name: name.value, profile, lat: fields.latitude.value,
-      lng: fields.longitude.value } : null;
+    if (dirty) regionalDrafts.set(active, {name:name.value, profile, lat:fields.latitude.value, lng:fields.longitude.value});
+    else regionalDrafts.delete(active);
     discard.disabled = !dirty;
     output.textContent = dirty ? local("Есть несохранённые изменения.", "Unsaved changes.") : "";
   }
   function accept(data, restore = false) {
     const registry = data.profiles;
+    const previous = active;
     active = registry?.active ?? "";
+    revision = registry?.revision ?? "";
+    if (previous !== active) {
+      fields.url.value = "";
+      native.elements.exe.value = "";
+      native.elements.box.value = native.elements.box.defaultValue;
+    }
+    recover.hidden = reload.hidden = true;
     if (registry) {
-      picker.replaceChildren(...registry.items.map(p => new Option(p.name, p.id)));
+      picker.replaceChildren(...registry.items.map(p => new Option(registry.items.some(other => other.id !== p.id && other.name.normalize("NFC").toLowerCase() === p.name.normalize("NFC").toLowerCase()) ? `${p.name} · ${p.id.slice(0,8)}` : p.name, p.id)));
       picker.value = active;
       name.value = registry.items.find(p => p.id === active).name;
       manager.hidden = false;
     }
     apply(data.profile);
     baseline = { profile: values(), name: name.value };
-    if (restore && regionalDraft?.id === active) {
+    const regionalDraft = regionalDrafts.get(active);
+    if (restore && regionalDraft) {
       name.value = regionalDraft.name;
       apply(regionalDraft.profile);
       fields.latitude.value = regionalDraft.lat;
@@ -135,30 +166,112 @@ async function loadRegionalForm() {
     changes();
   }
   async function profileAction(payload) {
+    if (revision) payload.revision = revision;
     const r = await fetch("/api/region", { method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify(payload) });
     const data = await r.json();
+    if (r.status === 409) reload.hidden = false;
     if (!r.ok) throw new Error(data.error || r.statusText);
     return data;
   }
   async function manage(payload) {
     if (pending) { picker.value = active; return; }
-    if (regionalDraft && !confirm(local("Сменить профиль и сбросить черновик?", "Change profile and discard the draft?"))) {
-      picker.value = active;
-      return;
-    }
-    pending = true;
+    const unlock = lockControls();
     try {
-      accept(await profileAction(payload));
+      const result = await profileAction(payload);
+      if (!form.isConnected) return;
+      if (payload.action === "remove") regionalDrafts.delete(payload.id);
+      accept(result, payload.action !== "recover");
+      webBox.disabled = false;
     } catch (error) {
       picker.value = active;
       output.textContent = error.message;
-    } finally { pending = false; }
+    } finally { unlock(); if (baseline) webBox.disabled = false; }
   }
   const output = form.querySelector("output");
   const webBox = form.querySelector("fieldset");
   const boxes = Array.from(form.querySelectorAll("fieldset"));
+  function lockControls() {
+    pending = true;
+    const controls = [...form.querySelectorAll("fieldset, #regional-profiles input, #regional-profiles select, #regional-profiles button, #regional-discard, #regional-recover, #regional-reload")];
+    const states = controls.map(control => control.disabled);
+    controls.forEach(control => { control.disabled = true; });
+    return () => {
+      pending = false;
+      controls.forEach((control, index) => { control.disabled = states[index]; });
+      discard.disabled = !regionalDrafts.has(active);
+    };
+  }
   const local = (ru, en) => S.lang === "en" ? en : ru;
+  const map = form.querySelector(".regional-map");
+  const pin = map.querySelector("[data-map-pin]");
+  const position = form.querySelector("[data-map-position]");
+  function updatePin() {
+    const lat = fields.latitude.valueAsNumber, lon = fields.longitude.valueAsNumber;
+    pin.hidden = !fields.location.checked || !Number.isFinite(lat) || !Number.isFinite(lon);
+    if (!pin.hidden) {
+      pin.style.left = `${(lon+180)/3.6}%`;
+      pin.style.top = `${(90-lat)/1.8}%`;
+    }
+    position.textContent = pin.hidden ? "" : `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  }
+  function selectPoint(lat,lon) {
+    fields.location.checked = true;
+    fields.latitude.value = Math.max(-90,Math.min(90,lat)).toFixed(5);
+    fields.longitude.value = Math.max(-180,Math.min(180,lon)).toFixed(5);
+    fields.preset.value = "";
+    locationChanged();
+    changes();
+  }
+  function pointerPoint(event) {
+    const rect=map.getBoundingClientRect();
+    selectPoint(90 - (event.clientY-rect.top)/rect.height*180,
+      (event.clientX-rect.left)/rect.width*360-180);
+  }
+  map.addEventListener("pointerdown",event => {
+    if (event.button !== 0) return;
+    map.setPointerCapture(event.pointerId);
+    pointerPoint(event);
+  });
+  map.addEventListener("pointermove",event => {
+    if (map.hasPointerCapture(event.pointerId)) pointerPoint(event);
+  });
+  map.addEventListener("keydown",event => {
+    const delta = {ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    selectPoint((fields.latitude.valueAsNumber || 0)+delta[0],(fields.longitude.valueAsNumber || 0)+delta[1]);
+  });
+  form.querySelector("#regional-map-zoom").addEventListener("input",event => {
+    map.style.width = `${Number(event.target.value)*100}%`;
+  });
+  form.querySelector("#regional-city").addEventListener("change",event => {
+    const city=event.target.value.trim().toLowerCase();
+    const match=Object.keys(regionPresets).find(p=>p.toLowerCase()===city);
+    if (match) {
+      fields.preset.value=match;
+      fields.preset.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+  });
+  async function nativeControl(action) {
+    if (pending) return;
+    const unlock = lockControls();
+    try {
+      const result = await profileAction({action});
+      if (!form.isConnected) return;
+      if (action === "pick_exe" && result.path) native.elements.exe.value = result.path;
+      if (action === "sandbox_list") {
+        form.querySelector("#regional-boxes").replaceChildren(...result.boxes.map(box => new Option(box)));
+        if (result.boxes.length && !result.boxes.includes(native.elements.box.value)) native.elements.box.value = result.boxes[0];
+        output.textContent = result.boxes.length
+          ? local("Список песочниц обновлён.", "Sandbox list refreshed.")
+          : local("Песочницы не найдены.", "No sandboxes found.");
+      }
+    } catch (error) { output.textContent = error.message; }
+    finally { unlock(); }
+  }
+  form.querySelector("#regional-browse").addEventListener("click",()=>nativeControl("pick_exe"));
+  form.querySelector("#regional-list-boxes").addEventListener("click",()=>nativeControl("sandbox_list"));
   function locationChanged() {
     const preset = regionPresets[fields.preset.value];
     if (fields.location.checked && preset && !fields.latitude.value && !fields.longitude.value) {
@@ -184,6 +297,12 @@ async function loadRegionalForm() {
   }
   picker.addEventListener("change", () => manage({action:"select", id:picker.value}));
   name.addEventListener("input", changes);
+  recover.addEventListener("click", () => manage({action:"recover"}));
+  reload.addEventListener("click", () => loadData(true));
+  form.querySelector('[data-profile="duplicate"]').addEventListener("click", () => {
+    const title = prompt(local("Имя копии настроек", "Name of the settings copy"));
+    if (title?.trim()) manage({action:"duplicate", name:title, profile:baseline.profile});
+  });
   discard.addEventListener("click", () => {
     name.value = baseline.name;
     apply(baseline.profile);
@@ -197,8 +316,36 @@ async function loadRegionalForm() {
     if (confirm(local("Убрать профиль из списка? Данные Edge останутся на диске.",
       "Remove this profile from the list? Edge data will remain on disk."))) manage({action:"remove", id:active});
   });
-  form.querySelector('[data-profile="export"]').addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({name:baseline.name, settings:baseline.profile}, null, 2)], {type:"application/json"});
+  form.querySelector('[data-profile="export"]').addEventListener("click", async () => {
+    let saved = baseline;
+    if (regionalDrafts.has(active)) {
+      const choice = prompt(local("Экспортировать черновик или сохранённую версию? Введите 1 для черновика, 2 для сохранённой версии или 3, чтобы сохранить и экспортировать.",
+        "Export draft or saved settings? Enter 1 for draft, 2 for saved settings, or 3 to save and export."));
+      if (choice === "1" || choice === "3") {
+        saved = { name:name.value, profile:values() };
+        if (!saved.name.trim() || !saved.profile.locale || !saved.profile.timezone ||
+            (saved.profile.location && !Object.values(saved.profile.location).every(Number.isFinite)) ||
+            !fields.latitude.checkValidity() || !fields.longitude.checkValidity()) {
+          output.textContent = local("Проверьте имя и региональные поля.", "Check profile name and regional fields.");
+          return;
+        }
+        if (choice === "3") {
+          const unlock = lockControls();
+          try {
+            const result = await profileAction({action:"save",id:active,name:saved.name,profile:saved.profile});
+            if (!form.isConnected) return;
+            regionalDrafts.delete(active);
+            accept(result);
+            saved = baseline;
+            output.textContent = local("Регион сохранён.", "Region saved.");
+          } catch (error) {
+            output.textContent = error.message;
+            return;
+          } finally { unlock(); }
+        }
+      } else if (choice !== "2") return;
+    }
+    const blob = new Blob([JSON.stringify({version:1, name:saved.name, settings:saved.profile}, null, 2)], {type:"application/json"});
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -213,6 +360,7 @@ async function loadRegionalForm() {
     try {
       if (file.size > 8192) throw new Error(local("Файл слишком большой.", "Profile file is too large."));
       const data = JSON.parse(await file.text());
+      if (data.version !== undefined && data.version !== 1) throw new Error(local("Неизвестная версия профиля.", "Unsupported profile version."));
       await manage({action:"import", name:data.name, profile:data.settings});
     } catch(error) { output.textContent = error.message; }
   });
@@ -267,13 +415,13 @@ async function loadRegionalForm() {
       if (action === "save" && active) payload.name = name.value;
       payload.profile = { locale: fields.locale.value.trim(), timezone: fields.timezone.value.trim(), location };
     }
-    pending = true;
-    const disabled = boxes.map(box => box.disabled);
-    boxes.forEach(box => { box.disabled = true; });
+    const unlock = lockControls();
     output.textContent = local("Выполняется…", "Working…");
     try {
       const result = await profileAction(payload);
+      if (!form.isConnected) return;
       if (action === "save") {
+        regionalDrafts.delete(active);
         accept(result.profile ? result : {profile:payload.profile});
         output.textContent = local("Регион сохранён.", "Region saved.");
       } else if (result.observed) {
@@ -282,32 +430,41 @@ async function loadRegionalForm() {
           ? `${local("Ошибка загрузки страницы", "Page returned an error")} · HTTP ${result.httpStatus}. ${observed}`
           : [0, 204, 205].includes(result.httpStatus)
             ? `${local("Страница без содержимого", "Page did not return content")}. ${observed}` : observed;
+      } else if (result.native?.status === "confirmed") {
+        output.textContent = `${local("Изоляция подтверждена", "Isolation verified")} · ${result.native.box} · PID ${result.native.pid}`;
       } else {
-        output.textContent = local("Sandboxie приняла запрос на запуск.", "Sandboxie accepted the launch request.");
+        output.textContent = local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified.");
       }
     } catch (error) {
       output.textContent = error.message;
     } finally {
-      pending = false;
-      boxes.forEach((box, index) => { box.disabled = disabled[index]; });
+      unlock();
     }
   });
-  try {
-    const response = await fetch("/api/region");
-    if (!response.ok) throw new Error(response.statusText);
-    const data = await response.json();
-    accept(data, true);
-    if (data.error) output.textContent = data.error;
-    webBox.disabled = false;
-  } catch (error) {
-    output.textContent = error.message;
-  } finally {
-    boxes[1].disabled = false;
+  async function loadData(restore) {
+    if (pending) return;
+    try {
+      const response = await fetch("/api/region");
+      if (!response.ok) throw new Error(response.statusText);
+      const data = await response.json();
+      if (data.error) {
+        webBox.disabled = true;
+        manager.hidden = true;
+        recover.hidden = false;
+        output.textContent = data.error;
+        return;
+      }
+      accept(data, restore);
+      webBox.disabled = false;
+    } catch (error) {
+      output.textContent = error.message;
+    } finally { boxes[1].disabled = false; }
   }
+  await loadData(true);
 }
 
 window.addEventListener("beforeunload", event => {
-  if (!regionalDraft) return;
+  if (!regionalDrafts.size) return;
   event.preventDefault();
   event.returnValue = "";
 });

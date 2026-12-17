@@ -123,7 +123,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
-          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, scripts/Karnize-Network-Test.ps1, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
+          Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, scripts/Karnize-Network-Test.ps1, scripts/Karnize-Regional-Acceptance.ps1, docs/REGIONAL_WINDOWS_ACCEPTANCE.md, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
 
@@ -141,6 +141,11 @@ jobs:
           if ($report.Commit -ne $env:GITHUB_SHA -or $report.Mode -ne 'Diagnostics' -or
               !($report.Results | Where-Object { $_.Check -eq 'PacketAcceptance' -and $_.Status -eq 'NOT TESTED' })) {
             throw 'Unexpected Network Test report'
+          }
+          & ./dist/system-router/Karnize-Regional-Acceptance.ps1 -OutputPath "$env:RUNNER_TEMP/regional-report.json"
+          $regional = Get-Content "$env:RUNNER_TEMP/regional-report.json" -Raw | ConvertFrom-Json
+          if ($regional.Schema -ne 1 -or !($regional.Results | Where-Object { $_.Check -eq 'HappBrowser' -and $_.Status -eq 'NOT TESTED' })) {
+            throw 'Unexpected regional acceptance report'
           }
           $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe) +
                    @(Get-ChildItem dist/system-router -Recurse -File)

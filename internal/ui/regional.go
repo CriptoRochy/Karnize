@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"runtime"
@@ -16,7 +17,7 @@ import (
 func regionProfile() map[string]any {
 	list, err := regional.ReadProfiles(app.Dir())
 	if err != nil {
-		return map[string]any{"profile": regional.Default(), "error": err.Error()}
+		return map[string]any{"error": err.Error()}
 	}
 	return map[string]any{"profile": list.Current().Settings, "profiles": list}
 }
@@ -31,12 +32,13 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	var action struct {
-		Action  string           `json:"action"`
-		Target  string           `json:"target"`
-		ID      string           `json:"id"`
-		Name    string           `json:"name"`
-		Box     string           `json:"box"`
-		Profile regional.Profile `json:"profile"`
+		Revision string           `json:"revision"`
+		Action   string           `json:"action"`
+		Target   string           `json:"target"`
+		ID       string           `json:"id"`
+		Name     string           `json:"name"`
+		Box      string           `json:"box"`
+		Profile  regional.Profile `json:"profile"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	d.DisallowUnknownFields()
@@ -47,9 +49,16 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	target := strings.TrimSpace(action.Target)
 	var err error
 	switch action.Action {
-	case "save", "select", "create", "import", "remove":
+	case "recover":
 		var list regional.Profiles
-		list, err = regional.UpdateProfiles(app.Dir(), action.Action, action.ID, action.Name, action.Profile)
+		list, err = regional.RecoverProfiles(app.Dir())
+		if err == nil {
+			writeJSON(w, map[string]any{"profile": list.Current().Settings, "profiles": list})
+			return
+		}
+	case "save", "select", "create", "import", "remove", "duplicate":
+		var list regional.Profiles
+		list, err = regional.UpdateProfiles(app.Dir(), action.Action, action.ID, action.Name, action.Profile, action.Revision)
 		if err == nil {
 			writeJSON(w, map[string]any{"profile": list.Current().Settings, "profiles": list})
 			return
@@ -62,7 +71,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 				return
 			}
 			current := list.Current()
-			if action.ID != current.ID {
+			if action.ID != current.ID || action.Revision != list.Revision {
 				respondError(http.StatusConflict, "active profile changed; reopen the regional panel")
 				return
 			}
@@ -74,10 +83,33 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 				return
 			}
 		}
+	case "pick_exe":
+		var path string
+		path, err = regional.PickExecutable()
+		if err == nil {
+			writeJSON(w, map[string]string{"path": path})
+			return
+		}
+	case "sandbox_list":
+		var boxes []string
+		boxes, err = regional.ListSandboxes()
+		if err == nil {
+			writeJSON(w, map[string]any{"boxes": boxes})
+			return
+		}
 	case "native":
-		err = regional.LaunchNative(target, strings.TrimSpace(action.Box))
+		var result regional.NativeResult
+		result, err = regional.ConfirmedNativeLaunch(r.Context(), target, strings.TrimSpace(action.Box))
+		if err == nil {
+			writeJSON(w, map[string]any{"native": result})
+			return
+		}
 	default:
 		respondError(http.StatusBadRequest, "Unknown regional action")
+		return
+	}
+	if errors.Is(err, regional.ErrProfileConflict) {
+		respondError(http.StatusConflict, err.Error())
 		return
 	}
 	if err != nil {
