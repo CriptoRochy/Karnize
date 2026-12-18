@@ -33,6 +33,7 @@ $manual = [ordered]@{
     SandboxieList = 'Refresh the sandbox list and compare the entries with Sandboxie Plus.'
     ExePicker = 'Select and cancel a harmless EXE with Unicode and spaces in its path.'
     SandboxieSelection = 'Refresh with an unavailable sandbox name. Verify selection is retained and launch is refused.'
+    SandboxieProcesses = 'Launch two test programs in the same box and open the process snapshot. Compare PIDs with Sandboxie Plus. Close one program and refresh. Switch boxes and verify that the previous snapshot is hidden.'
     SandboxiePID = 'Launch the EXE and verify the PID and box against Sandboxie Plus.'
     HappBrowser = 'Verify the regional browser egress through a configured real Happ profile and controlled endpoint.'
     HappExitIPGate = 'Set the verified public exit IP in Edge. Test a wrong IP before launch, then disconnect Happ during an active transfer. Confirm the relay blocks, browser stays open, and new requests recover when both probes agree again.'

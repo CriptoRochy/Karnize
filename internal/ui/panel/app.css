@@ -304,3 +304,8 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .regional-setup-status { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .3rem .8rem; }
 .regional-setup-status p { margin: .25rem 0; }
 .regional-setup [data-setup-message] { overflow-wrap: anywhere; min-height: 1.5em; }
+
+.regional-process-snapshot p { margin: 0 0 .4rem; overflow-wrap: anywhere; }
+.regional-process-snapshot ul { list-style: none; padding: 0; margin: 0; }
+.regional-process-snapshot li { display: flex; flex-wrap: wrap; gap: .3rem .8rem; padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.regional-process-snapshot li span { color: var(--muted); font-size: .9em; }

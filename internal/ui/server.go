@@ -30,6 +30,7 @@ type Server struct {
 	CheckHapp func()
 	traffic   trafficMonitor
 	browser   regional.Browser
+	launches  regional.LaunchObservations
 	G         *guard.Guard
 	Stats     *app.Stats
 	Version   string

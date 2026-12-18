@@ -152,6 +152,13 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         const body = route.request().postDataJSON();
         if (body.action === 'applications') return route.fulfill({ json: { applications: [] } });
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
+        if (body.action === 'sandbox_processes') {
+          assert.equal(body.box, 'Karnize_NL');
+          return route.fulfill({ json: { box: body.box, checkedAt: '2026-01-02T03:04:05Z', processes: [
+            { pid: 1234, name: 'browser.exe', observedLaunch: true },
+            { pid: 4567, observedLaunch: false },
+          ] } });
+        }
         if (body.action === 'setup_status') {
           return route.fulfill({ json: { proxy: 'socks5://127.0.0.1:10808', setup: {
             sandboxieFound: true, sandboxieService: 'running', sandboxieCanCreate: true, sandboxieBoxes: ['OtherBox'],
@@ -255,6 +262,12 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await page.getByText('Sandbox created · Karnize_NL', { exact: true }).waitFor();
     await locate('[data-setup-select]').click();
     assert.equal(await locate('[name=box]').inputValue(), 'Karnize_NL');
+    await locate('#regional-sandbox-processes').click();
+    await page.getByText('browser.exe · PID 1234', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Observed after launch from Karnize', { exact: true }).count(), 1);
+    await page.getByText('Image unavailable · PID 4567', { exact: true }).waitFor();
+    await locate('[name=box]').fill('OtherBox');
+    assert.equal(await locate('#regional-process-snapshot').isHidden(), true);
     assert.equal(await locate('[name=windows_network]').isChecked(), false);
   } finally { await b.close(); }
 });

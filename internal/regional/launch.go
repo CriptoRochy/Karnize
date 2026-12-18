@@ -203,7 +203,8 @@ func launchNative(parent context.Context, starter, target, box string) error {
 }
 
 type NativeResult struct {
-	Box    string `json:"box"`
-	Status string `json:"status"`
-	PID    uint32 `json:"pid,omitempty"`
+	started time.Time
+	Box     string `json:"box"`
+	Status  string `json:"status"`
+	PID     uint32 `json:"pid,omitempty"`
 }

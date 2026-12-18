@@ -175,6 +175,14 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			writeJSON(w, map[string]any{"applications": apps})
 			return
 		}
+	case "sandbox_processes":
+		var snapshot regional.SandboxSnapshot
+		snapshot, err = regional.ReadSandboxSnapshot(r.Context(), strings.TrimSpace(action.Box))
+		if err == nil {
+			s.launches.Annotate(&snapshot)
+			writeJSON(w, snapshot)
+			return
+		}
 	case "native":
 		if !action.UseWindowsNetwork {
 			respondError(http.StatusPreconditionFailed, "Protected EXE launch is unavailable: the available network policy cannot isolate this Sandboxie session")
@@ -183,6 +191,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		var result regional.NativeResult
 		result, err = regional.ConfirmedNativeLaunch(r.Context(), target, strings.TrimSpace(action.Box))
 		if err == nil {
+			s.launches.Record(result)
 			writeJSON(w, map[string]any{"native": result})
 			return
 		}

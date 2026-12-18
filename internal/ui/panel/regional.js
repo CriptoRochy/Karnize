@@ -151,6 +151,11 @@ function regional() {
       </label>
       <div class="regional-actions">
         <button type="submit" name="action" value="native" formnovalidate>${local("Запустить EXE", "Launch EXE")}</button>
+        <button type="button" id="regional-sandbox-processes">${local("Проверить процессы песочницы", "Check sandbox processes")}</button>
+      </div>
+      <div id="regional-process-snapshot" class="regional-process-snapshot" hidden>
+        <p data-process-summary role="status"></p>
+        <ul data-process-list></ul>
       </div>
     </fieldset>
     </form>
@@ -232,6 +237,7 @@ async function loadRegionalForm() {
       native.elements.windows_network.checked = false;
       native.elements.exe.value = "";
       native.elements.box.value = native.elements.box.defaultValue;
+      form.querySelector("#regional-process-snapshot").hidden = true;
     }
     recover.hidden = reload.hidden = true;
     if (registry) {
@@ -577,6 +583,7 @@ async function loadRegionalForm() {
   setup.addEventListener("cancel", event => { if (setupBusy) event.preventDefault(); });
   setupUI.select.addEventListener("click", () => {
     native.elements.box.value = setupUI.box.value;
+    form.querySelector("#regional-process-snapshot").hidden = true;
     native.elements.windows_network.checked = false;
     setup.close();
     output.textContent = local("Песочница выбрана для текущего запуска.", "Sandbox selected for the current launch.");
@@ -683,6 +690,7 @@ async function loadRegionalForm() {
     const app = savedApplications.find(entry => entry.id === appPicker.value);
     native.elements.exe.value = app?.path ?? "";
     native.elements.box.value = app?.box ?? native.elements.box.defaultValue;
+    form.querySelector("#regional-process-snapshot").hidden = true;
     native.elements.windows_network.checked = false;
   });
 
@@ -708,6 +716,42 @@ async function loadRegionalForm() {
 
   form.querySelector("#regional-add-app").addEventListener("click", () => updateApplications("application_add"));
   form.querySelector("#regional-remove-app").addEventListener("click", () => updateApplications("application_remove"));
+
+  const processSnapshot = form.querySelector("#regional-process-snapshot");
+  const processSummary = processSnapshot.querySelector("[data-process-summary]");
+  const processList = processSnapshot.querySelector("[data-process-list]");
+  native.elements.box.addEventListener("input", () => { processSnapshot.hidden = true; });
+  form.querySelector("#regional-sandbox-processes").addEventListener("click", async () => {
+    if (pending) return;
+    const box = native.elements.box.value.trim();
+    const unlock = lockControls();
+    processSnapshot.hidden = false;
+    processList.replaceChildren();
+    processSummary.textContent = local("Запрашиваем процессы Sandboxie…", "Checking Sandboxie processes…");
+    try {
+      const snapshot = await profileAction({action:"sandbox_processes", box});
+      if (!form.isConnected) return;
+      const checkedAt = new Date(snapshot.checkedAt).toLocaleTimeString();
+      const count = snapshot.processes.length;
+      processSummary.textContent = count
+        ? `${snapshot.box} · ${local("Процессов на момент проверки", "Processes at check time")} ${count} · ${checkedAt}`
+        : `${snapshot.box} · ${local("Запущенных процессов нет", "No running processes")} · ${checkedAt}`;
+      for (const process of snapshot.processes) {
+        const row = document.createElement("li");
+        const identity = document.createElement("strong");
+        identity.textContent = `${process.name || local("Имя недоступно", "Image unavailable")} · PID ${process.pid}`;
+        row.append(identity);
+        if (process.observedLaunch) {
+          const note = document.createElement("span");
+          note.textContent = local("Найден после запуска из Karnize", "Observed after launch from Karnize");
+          row.append(note);
+        }
+        processList.append(row);
+      }
+    } catch (error) {
+      processSummary.textContent = error.message;
+    } finally { unlock(); }
+  });
 
   async function nativeControl(action) {
     if (pending) return;

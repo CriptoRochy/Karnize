@@ -1,15 +1,18 @@
 package regional
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -107,7 +110,9 @@ func listSandboxes(starter string) ([]string, error) {
 func sandboxPIDs(ctx context.Context, starter, box string) (map[uint32]bool, error) {
 	query, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(query, starter, "/box:"+box, "/listpids").Output()
+	cmd := exec.CommandContext(query, starter, "/box:"+box, "/listpids")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	output, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
@@ -130,18 +135,77 @@ func sandboxPIDs(ctx context.Context, starter, box string) (map[uint32]bool, err
 	return pids, nil
 }
 
-func sandboxProcessPath(pid uint32) string {
+func sandboxProcessIdentity(pid uint32) (string, time.Time) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return ""
+		return "", time.Time{}
 	}
 	defer windows.CloseHandle(h)
-	path := make([]uint16, 32768)
+	path := make([]uint16, 512)
 	size := uint32(len(path))
-	if err := windows.QueryFullProcessImageName(h, 0, &path[0], &size); err != nil {
-		return ""
+	if err := windows.QueryFullProcessImageName(h, 0, &path[0], &size); errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+		path = make([]uint16, 32768)
+		size = uint32(len(path))
+		if err = windows.QueryFullProcessImageName(h, 0, &path[0], &size); err != nil {
+			return "", time.Time{}
+		}
+	} else if err != nil {
+		return "", time.Time{}
 	}
-	return windows.UTF16ToString(path[:size])
+	var start, exit, kernel, user windows.Filetime
+	var started time.Time
+	if windows.GetProcessTimes(h, &start, &exit, &kernel, &user) == nil {
+		started = time.Unix(0, start.Nanoseconds()).UTC()
+	}
+	return windows.UTF16ToString(path[:size]), started
+}
+
+func findSandbox(starter, box string) (string, error) {
+	if !boxName.MatchString(box) {
+		return "", errors.New("enter an existing Sandboxie box name")
+	}
+	boxes, err := listSandboxes(starter)
+	if err != nil {
+		return "", fmt.Errorf("cannot verify the selected sandbox: %w", err)
+	}
+	for _, available := range boxes {
+		if strings.EqualFold(available, box) {
+			return available, nil
+		}
+	}
+	return "", errors.New("the selected sandbox is unavailable")
+}
+
+func ReadSandboxSnapshot(ctx context.Context, box string) (SandboxSnapshot, error) {
+	starter, err := sandboxieStarter()
+	if err != nil {
+		return SandboxSnapshot{}, err
+	}
+	box, err = findSandbox(starter, box)
+	if err != nil {
+		return SandboxSnapshot{}, err
+	}
+	queryStarted := time.Now().UTC()
+	pids, err := sandboxPIDs(ctx, starter, box)
+	if err != nil {
+		return SandboxSnapshot{}, err
+	}
+	snapshot := SandboxSnapshot{Box: box, Processes: make([]SandboxProcess, 0, len(pids)), CheckedAt: time.Now().UTC()}
+	for pid := range pids {
+		if err := ctx.Err(); err != nil {
+			return SandboxSnapshot{}, err
+		}
+		path, started := sandboxProcessIdentity(pid)
+		p := SandboxProcess{PID: pid}
+		// If Windows reports a creation time after the PID query began, the
+		// original PID may have been reused. Leave the image unidentified.
+		if path != "" && !started.IsZero() && !started.After(queryStarted) {
+			p.Name, p.StartedAt = filepath.Base(path), &started
+		}
+		snapshot.Processes = append(snapshot.Processes, p)
+	}
+	slices.SortFunc(snapshot.Processes, func(a, b SandboxProcess) int { return cmp.Compare(a.PID, b.PID) })
+	return snapshot, nil
 }
 
 func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeResult, error) {
@@ -154,21 +218,12 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 	if err != nil {
 		return NativeResult{}, err
 	}
-	boxes, err := listSandboxes(starter)
+	box, err = findSandbox(starter, box)
 	if err != nil {
-		return NativeResult{}, fmt.Errorf("cannot verify the selected sandbox: %w", err)
-	}
-	found := false
-	for _, available := range boxes {
-		if strings.EqualFold(available, box) {
-			box, found = available, true
-			break
-		}
-	}
-	if !found {
-		return NativeResult{}, errors.New("the selected sandbox is unavailable")
+		return NativeResult{}, err
 	}
 	before, queryErr := sandboxPIDs(parent, starter, box)
+	launchTime := time.Now().UTC()
 	if err := launchNative(parent, starter, target, box); err != nil {
 		return NativeResult{}, err
 	}
@@ -184,16 +239,21 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 			return result, nil
 		}
 		var match uint32
+		var matchedStart time.Time
 		for pid := range pids {
-			if !before[pid] && strings.EqualFold(filepath.Clean(target), sandboxProcessPath(pid)) {
+			if before[pid] {
+				continue
+			}
+			path, started := sandboxProcessIdentity(pid)
+			if !started.IsZero() && !started.Before(launchTime) && strings.EqualFold(filepath.Clean(target), path) {
 				if match != 0 {
 					return result, nil
 				}
-				match = pid
+				match, matchedStart = pid, started
 			}
 		}
 		if match != 0 {
-			return NativeResult{Box: box, Status: "confirmed", PID: match}, nil
+			return NativeResult{Box: box, Status: "confirmed", PID: match, started: matchedStart}, nil
 		}
 		select {
 		case <-ctx.Done():

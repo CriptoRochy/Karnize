@@ -23,3 +23,7 @@ func sandboxieStarter() (string, error) { return "", errors.New("Sandboxie requi
 func sandboxieSetup() SetupStatus { return SetupStatus{SandboxieService: "unsupported"} }
 
 func CreateSandbox(context.Context, string) error { return ErrSandboxTool }
+
+func ReadSandboxSnapshot(context.Context, string) (SandboxSnapshot, error) {
+	return SandboxSnapshot{}, errors.New("Sandboxie requires Windows")
+}
