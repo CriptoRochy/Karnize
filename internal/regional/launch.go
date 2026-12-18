@@ -132,6 +132,14 @@ func LaunchNative(target, box string) error {
 	if runtime.GOOS != "windows" {
 		return errors.New("Sandboxie launch is available on Windows")
 	}
+	starter, err := sandboxieStarter()
+	if err != nil {
+		return err
+	}
+	return launchNative(context.Background(), starter, target, box)
+}
+
+func launchNative(parent context.Context, starter, target, box string) error {
 	args, err := NativeArgs(target, box)
 	if err != nil {
 		return err
@@ -140,11 +148,7 @@ func LaunchNative(target, box string) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return errors.New("EXE file was not found")
 	}
-	starter, err := sandboxieStarter()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, starter, args...)
 	cmd.Dir = filepath.Dir(target)

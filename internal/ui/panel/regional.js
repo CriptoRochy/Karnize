@@ -24,6 +24,18 @@ const regionPresets = {
   Russia: ["ru-RU", "Europe/Moscow", 55.7558, 37.6173],
 };
 
+const regionalCities = [
+  "Vancouver|Ванкувер|Канада", "Berlin|Берлин|Германия", "Tokyo|Токио|Япония",
+  "New York|Нью-Йорк|США", "Los Angeles|Лос-Анджелес|США", "Toronto|Торонто|Канада",
+  "London|Лондон|Великобритания", "Paris|Париж|Франция", "Amsterdam|Амстердам|Нидерланды",
+  "Rome|Рим|Италия", "Madrid|Мадрид|Испания", "Warsaw|Варшава|Польша",
+  "Seoul|Сеул|Южная Корея", "Sydney|Сидней|Австралия", "Perth|Перт|Австралия",
+  "São Paulo|Сан-Паулу|Бразилия", "Mexico City|Мехико|Мексика", "Istanbul|Стамбул|Турция",
+  "Almaty|Алматы|Казахстан", "Kyiv|Киев|Украина", "Moscow|Москва|Россия",
+];
+const regionalPlaces = Object.keys(regionPresets).map((preset, i) => ({
+  preset, aliases: regionalCities[i].split("|"),
+}));
 const regionalDrafts = new Map();
 
 function regional() {
@@ -58,7 +70,7 @@ function regional() {
       <details>
         <summary>${local("Карта геолокации", "Location map")}</summary>
         <label>${local("Поиск города или страны", "Find a city or country")} <input id="regional-city" list="regional-cities"></label>
-        <datalist id="regional-cities">${Object.keys(regionPresets).map(city => `<option value="${city}"></option>`).join("")}</datalist>
+        <datalist id="regional-cities">${regionalPlaces.flatMap(({preset, aliases}) => [preset, ...aliases.slice(0,2)]).map(city => `<option value="${city}"></option>`).join("")}</datalist>
         <label>${local("Масштаб", "Zoom")} <input id="regional-map-zoom" type="range" min="1" max="4" step=".5" value="1"></label>
         <div class="regional-map-viewport">
           <button type="button" class="regional-map" aria-label="${local("Выбрать координаты. Используйте стрелки.", "Pick coordinates. Use the arrow keys.")}">
@@ -127,12 +139,15 @@ async function loadRegionalForm() {
         latitude: fields.latitude.valueAsNumber, longitude: fields.longitude.valueAsNumber,
       } : null };
   }
+  function equal(left, right) {
+    return JSON.stringify(left) === JSON.stringify(right);
+  }
   function changes() {
     updatePin();
     if (!baseline) return;
     const profile = values();
-    const dirty = JSON.stringify(profile) !== JSON.stringify(baseline.profile) || name.value !== baseline.name;
-    if (dirty) regionalDrafts.set(active, {name:name.value, profile, lat:fields.latitude.value, lng:fields.longitude.value});
+    const dirty = !equal(profile, baseline.profile) || name.value !== baseline.name;
+    if (dirty) regionalDrafts.set(active, {base: baseline, name:name.value, profile, lat:fields.latitude.value, lng:fields.longitude.value});
     else regionalDrafts.delete(active);
     discard.disabled = !dirty;
     output.textContent = dirty ? local("Есть несохранённые изменения.", "Unsaved changes.") : "";
@@ -144,12 +159,24 @@ async function loadRegionalForm() {
     revision = registry?.revision ?? "";
     if (previous !== active) {
       fields.url.value = "";
+      form.querySelector("#regional-city").value = "";
       native.elements.exe.value = "";
       native.elements.box.value = native.elements.box.defaultValue;
     }
     recover.hidden = reload.hidden = true;
     if (registry) {
-      picker.replaceChildren(...registry.items.map(p => new Option(registry.items.some(other => other.id !== p.id && other.name.normalize("NFC").toLowerCase() === p.name.normalize("NFC").toLowerCase()) ? `${p.name} · ${p.id.slice(0,8)}` : p.name, p.id)));
+      const nameKey = p => p.name.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase();
+      const names = new Map();
+      const entries = registry.items.map(p => {
+        const key = nameKey(p);
+        names.set(key, (names.get(key) ?? 0) + 1);
+        return {p, key};
+      });
+      const options = document.createDocumentFragment();
+      for (const {p, key} of entries) {
+        options.append(new Option(names.get(key) > 1 ? `${p.name} · ${p.id.slice(0,8)}` : p.name, p.id));
+      }
+      picker.replaceChildren(options);
       picker.value = active;
       name.value = registry.items.find(p => p.id === active).name;
       manager.hidden = false;
@@ -158,10 +185,29 @@ async function loadRegionalForm() {
     baseline = { profile: values(), name: name.value };
     const regionalDraft = regionalDrafts.get(active);
     if (restore && regionalDraft) {
-      name.value = regionalDraft.name;
-      apply(regionalDraft.profile);
-      fields.latitude.value = regionalDraft.lat;
-      fields.longitude.value = regionalDraft.lng;
+      const choose = (label, original, saved, draft) => {
+        if (equal(original, draft)) return saved;
+        if (equal(original, saved) || equal(saved, draft)) return draft;
+        return confirm(local("Изменения в двух окнах", "Changes in two windows") + " · " + label +
+          "\n" + local("Сохранено", "Saved") + " · " + JSON.stringify(saved) +
+          "\n" + local("Ваш черновик", "Your draft") + " · " + JSON.stringify(draft) +
+          "\n" + local("OK — использовать черновик. Отмена — использовать сохранённое значение.",
+            "OK — use draft. Cancel — use saved value.")) ? draft : saved;
+      };
+      const original = regionalDraft.base;
+      const incoming = baseline.profile;
+      const edited = regionalDraft.profile;
+      const location = choose(local("Координаты", "Coordinates"), original.profile.location, incoming.location, edited.location);
+      name.value = choose(local("Имя профиля", "Profile name"), original.name, baseline.name, regionalDraft.name);
+      apply({
+        locale: choose(local("Локаль", "Locale"), original.profile.locale, incoming.locale, edited.locale),
+        timezone: choose(local("Часовой пояс", "Time zone"), original.profile.timezone, incoming.timezone, edited.timezone),
+        location,
+      });
+      if (location && location === edited.location) {
+        fields.latitude.value = regionalDraft.lat;
+        fields.longitude.value = regionalDraft.lng;
+      }
     }
     changes();
   }
@@ -193,6 +239,8 @@ async function loadRegionalForm() {
   const boxes = Array.from(form.querySelectorAll("fieldset"));
   function lockControls() {
     pending = true;
+    if (mapPointer !== null && map.hasPointerCapture(mapPointer)) map.releasePointerCapture(mapPointer);
+    mapPointer = null;
     const controls = [...form.querySelectorAll("fieldset, #regional-profiles input, #regional-profiles select, #regional-profiles button, #regional-discard, #regional-recover, #regional-reload")];
     const states = controls.map(control => control.disabled);
     controls.forEach(control => { control.disabled = true; });
@@ -215,7 +263,9 @@ async function loadRegionalForm() {
     }
     position.textContent = pin.hidden ? "" : `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   }
+  let mapPointer = null;
   function selectPoint(lat,lon) {
+    if (pending || !baseline || !form.isConnected) return;
     fields.location.checked = true;
     fields.latitude.value = Math.max(-90,Math.min(90,lat)).toFixed(5);
     fields.longitude.value = Math.max(-180,Math.min(180,lon)).toFixed(5);
@@ -229,12 +279,16 @@ async function loadRegionalForm() {
       (event.clientX-rect.left)/rect.width*360-180);
   }
   map.addEventListener("pointerdown",event => {
-    if (event.button !== 0) return;
+    if (pending || event.button !== 0 || !event.isPrimary) return;
+    mapPointer = event.pointerId;
     map.setPointerCapture(event.pointerId);
     pointerPoint(event);
   });
   map.addEventListener("pointermove",event => {
     if (map.hasPointerCapture(event.pointerId)) pointerPoint(event);
+  });
+  map.addEventListener("lostpointercapture", event => {
+    if (mapPointer === event.pointerId) mapPointer = null;
   });
   map.addEventListener("keydown",event => {
     const delta = {ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[event.key];
@@ -246,13 +300,59 @@ async function loadRegionalForm() {
     map.style.width = `${Number(event.target.value)*100}%`;
   });
   form.querySelector("#regional-city").addEventListener("change",event => {
-    const city=event.target.value.trim().toLowerCase();
-    const match=Object.keys(regionPresets).find(p=>p.toLowerCase()===city);
-    if (match) {
-      fields.preset.value=match;
-      fields.preset.dispatchEvent(new Event("change",{bubbles:true}));
+    if (pending) return;
+    const query = event.target.value.trim().toLowerCase();
+    if (!query) return;
+    const terms = place => [place.preset, ...place.aliases].map(term => term.toLowerCase());
+    const exact = regionalPlaces.filter(place => terms(place).includes(query));
+    const matches = exact.length ? exact : regionalPlaces.filter(place => terms(place).some(term => term.includes(query)));
+    if (matches.length !== 1) {
+      output.textContent = matches.length
+        ? local("Найдено несколько мест. Уточните город.", "Multiple places found. Specify the city.")
+        : local("Место не найдено в офлайн-списке.", "No place found in the offline list.");
+      return;
     }
+    const {preset} = matches[0];
+    const [locale, timezone, latitude, longitude] = regionPresets[preset];
+    apply({locale, timezone, location:{latitude, longitude}});
+    changes();
   });
+  function chooseExport() {
+    const trigger = document.activeElement;
+    const dialog = document.createElement("dialog");
+    dialog.className = "regional-dialog";
+    dialog.setAttribute("aria-labelledby", "regional-export-title");
+    const title = document.createElement("h2");
+    title.id = "regional-export-title";
+    title.textContent = local("Экспорт настроек", "Export settings");
+    const choices = document.createElement("form");
+    choices.method = "dialog";
+    for (const [value, label] of [
+      ["draft", local("Экспортировать черновик", "Export draft")],
+      ["saved", local("Экспортировать сохранённое", "Export saved settings")],
+      ["save", local("Сохранить и экспортировать", "Save and export")],
+      ["cancel", local("Отмена", "Cancel")],
+    ]) {
+      const button = document.createElement("button");
+      button.type = "submit";
+      button.value = value;
+      button.textContent = label;
+      if (value === "saved") button.autofocus = true;
+      choices.append(button);
+    }
+    dialog.append(title, choices);
+    form.append(dialog);
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => {
+        const answer = dialog.returnValue;
+        dialog.remove();
+        if (trigger?.isConnected) trigger.focus();
+        resolve(answer);
+      }, {once:true});
+      dialog.showModal();
+    });
+  }
+
   async function nativeControl(action) {
     if (pending) return;
     const unlock = lockControls();
@@ -262,7 +362,11 @@ async function loadRegionalForm() {
       if (action === "pick_exe" && result.path) native.elements.exe.value = result.path;
       if (action === "sandbox_list") {
         form.querySelector("#regional-boxes").replaceChildren(...result.boxes.map(box => new Option(box)));
-        if (result.boxes.length && !result.boxes.includes(native.elements.box.value)) native.elements.box.value = result.boxes[0];
+        if (!result.boxes.some(box => box.toLowerCase() === native.elements.box.value.trim().toLowerCase())) {
+          output.textContent = local("Выбранная песочница отсутствует. Выберите песочницу из списка.",
+            "The selected sandbox is unavailable. Choose a sandbox from the list.");
+          return;
+        }
         output.textContent = result.boxes.length
           ? local("Список песочниц обновлён.", "Sandbox list refreshed.")
           : local("Песочницы не найдены.", "No sandboxes found.");
@@ -310,7 +414,7 @@ async function loadRegionalForm() {
   });
   form.querySelector('[data-profile="create"]').addEventListener("click", () => {
     const title = prompt(local("Имя нового профиля", "New profile name"));
-    if (title?.trim()) manage({action:"create", name:title, profile:baseline.profile});
+    if (title?.trim()) manage({action:"create", name:title, profile:{locale:"en-CA", timezone:"America/Vancouver", location:null}});
   });
   form.querySelector('[data-profile="remove"]').addEventListener("click", () => {
     if (confirm(local("Убрать профиль из списка? Данные Edge останутся на диске.",
@@ -319,9 +423,9 @@ async function loadRegionalForm() {
   form.querySelector('[data-profile="export"]').addEventListener("click", async () => {
     let saved = baseline;
     if (regionalDrafts.has(active)) {
-      const choice = prompt(local("Экспортировать черновик или сохранённую версию? Введите 1 для черновика, 2 для сохранённой версии или 3, чтобы сохранить и экспортировать.",
-        "Export draft or saved settings? Enter 1 for draft, 2 for saved settings, or 3 to save and export."));
-      if (choice === "1" || choice === "3") {
+      const choice = await chooseExport();
+      if (!form.isConnected) return;
+      if (choice === "draft" || choice === "save") {
         saved = { name:name.value, profile:values() };
         if (!saved.name.trim() || !saved.profile.locale || !saved.profile.timezone ||
             (saved.profile.location && !Object.values(saved.profile.location).every(Number.isFinite)) ||
@@ -329,21 +433,24 @@ async function loadRegionalForm() {
           output.textContent = local("Проверьте имя и региональные поля.", "Check profile name and regional fields.");
           return;
         }
-        if (choice === "3") {
-          const unlock = lockControls();
-          try {
+        const unlock = lockControls();
+        try {
+          if (choice === "draft") {
+            saved = await profileAction({action:"validate_export", name:saved.name, profile:saved.profile});
+            if (!form.isConnected) return;
+          } else {
             const result = await profileAction({action:"save",id:active,name:saved.name,profile:saved.profile});
             if (!form.isConnected) return;
             regionalDrafts.delete(active);
             accept(result);
             saved = baseline;
             output.textContent = local("Регион сохранён.", "Region saved.");
-          } catch (error) {
-            output.textContent = error.message;
-            return;
-          } finally { unlock(); }
-        }
-      } else if (choice !== "2") return;
+          }
+        } catch (error) {
+          output.textContent = error.message;
+          return;
+        } finally { unlock(); }
+      } else if (choice !== "saved") return;
     }
     const blob = new Blob([JSON.stringify({version:1, name:saved.name, settings:saved.profile}, null, 2)], {type:"application/json"});
     const url = URL.createObjectURL(blob);
@@ -389,6 +496,7 @@ async function loadRegionalForm() {
     }
   });
   form.addEventListener("submit", async (event) => {
+    if (event.target !== web && event.target !== native) return;
     event.preventDefault();
     const action = event.submitter?.value;
     if (!action || pending) return;
@@ -431,7 +539,7 @@ async function loadRegionalForm() {
           : [0, 204, 205].includes(result.httpStatus)
             ? `${local("Страница без содержимого", "Page did not return content")}. ${observed}` : observed;
       } else if (result.native?.status === "confirmed") {
-        output.textContent = `${local("Изоляция подтверждена", "Isolation verified")} · ${result.native.box} · PID ${result.native.pid}`;
+        output.textContent = `${local("Новый процесс найден в песочнице", "New process found in sandbox")} · ${result.native.box} · PID ${result.native.pid}`;
       } else {
         output.textContent = local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified.");
       }
@@ -443,22 +551,30 @@ async function loadRegionalForm() {
   });
   async function loadData(restore) {
     if (pending) return;
+    const unlock = lockControls();
+    let loaded = false;
+    let damaged = false;
     try {
       const response = await fetch("/api/region");
       if (!response.ok) throw new Error(response.statusText);
       const data = await response.json();
+      if (!form.isConnected) return;
       if (data.error) {
-        webBox.disabled = true;
+        damaged = true;
         manager.hidden = true;
         recover.hidden = false;
         output.textContent = data.error;
         return;
       }
       accept(data, restore);
-      webBox.disabled = false;
+      loaded = true;
     } catch (error) {
       output.textContent = error.message;
-    } finally { boxes[1].disabled = false; }
+    } finally {
+      unlock();
+      if (loaded || damaged) webBox.disabled = damaged;
+      boxes[1].disabled = false;
+    }
   }
   await loadData(true);
 }

@@ -148,8 +148,22 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 	if err != nil {
 		return NativeResult{}, err
 	}
+	boxes, err := ListSandboxes()
+	if err != nil {
+		return NativeResult{}, fmt.Errorf("cannot verify the selected sandbox: %w", err)
+	}
+	found := false
+	for _, available := range boxes {
+		if strings.EqualFold(available, box) {
+			box, found = available, true
+			break
+		}
+	}
+	if !found {
+		return NativeResult{}, errors.New("the selected sandbox is unavailable")
+	}
 	before, queryErr := sandboxPIDs(parent, starter, box)
-	if err := LaunchNative(target, box); err != nil {
+	if err := launchNative(parent, starter, target, box); err != nil {
 		return NativeResult{}, err
 	}
 	result := NativeResult{Box: box, Status: "unconfirmed"}
@@ -163,10 +177,17 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 		if err != nil {
 			return result, nil
 		}
+		var match uint32
 		for pid := range pids {
 			if !before[pid] && strings.EqualFold(filepath.Clean(target), sandboxProcessPath(pid)) {
-				return NativeResult{Box: box, Status: "confirmed", PID: pid}, nil
+				if match != 0 {
+					return result, nil
+				}
+				match = pid
 			}
+		}
+		if match != 0 {
+			return NativeResult{Box: box, Status: "confirmed", PID: match}, nil
 		}
 		select {
 		case <-ctx.Done():

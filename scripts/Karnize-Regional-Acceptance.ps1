@@ -6,16 +6,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $results = [System.Collections.Generic.List[object]]::new()
 
-function Add-RegionalResult([string]$Check, [string]$Status) {
-    $results.Add([pscustomobject]@{ Check = $Check; Status = $Status })
+function Add-RegionalResult([string]$Check, [string]$Status, [string]$Source) {
+    $results.Add([pscustomobject]@{ Check = $Check; Status = $Status; Source = $Source })
 }
 
 function Test-RegionalDependency([string]$Check, [bool]$Available) {
-    if ($Available) { Add-RegionalResult $Check 'PASS' }
-    else { Add-RegionalResult $Check 'FAIL' }
+    if ($Available) { Add-RegionalResult $Check 'PASS' 'DependencyProbe' }
+    else { Add-RegionalResult $Check 'FAIL' 'DependencyProbe' }
 }
 
 Test-RegionalDependency 'KarnizeInstalled' (Test-Path -LiteralPath (Join-Path $InstallDirectory 'Karnize-dev.exe'))
+Test-RegionalDependency 'RegionalLauncherInstalled' (Test-Path -LiteralPath (Join-Path $InstallDirectory 'regional\launcher.mjs'))
+Test-RegionalDependency 'PlaywrightCoreInstalled' (Test-Path -LiteralPath (Join-Path $InstallDirectory 'regional\node_modules\playwright-core\package.json'))
 Test-RegionalDependency 'PlaywrightInstalled' (Test-Path -LiteralPath (Join-Path $InstallDirectory 'regional\node_modules\playwright\package.json'))
 Test-RegionalDependency 'NodeOnPath' ($null -ne (Get-Command node.exe -ErrorAction SilentlyContinue))
 $roots = @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
@@ -28,8 +30,10 @@ $manual = [ordered]@{
     UpgradePreservesSessions = 'Verify an existing Edge session remains available after installing the update.'
     SandboxieList = 'Refresh the sandbox list and compare the entries with Sandboxie Plus.'
     ExePicker = 'Select and cancel a harmless EXE with Unicode and spaces in its path.'
+    SandboxieSelection = 'Refresh with an unavailable sandbox name. Verify selection is retained and launch is refused.'
     SandboxiePID = 'Launch the EXE and verify the PID and box against Sandboxie Plus.'
     HappBrowser = 'Verify the regional browser egress through a configured real Happ profile and controlled endpoint.'
+    BrowserLifecycle = 'Close Karnize during an open browser session and verify cleanup and successful profile reopening.'
     HappOutage = 'Disconnect Happ, verify no direct connection at the controlled endpoint, and test recovery.'
     NativeRoute = 'Only for a supported route, verify egress from the EXE itself and from a control process.'
 }
@@ -40,10 +44,11 @@ foreach ($entry in $manual.GetEnumerator()) {
         $answer = Read-Host 'Enter PASS, FAIL, SKIP or leave blank'
         if ($answer -in @('PASS', 'FAIL', 'SKIP')) { $status = $answer.ToUpperInvariant() }
     }
-    Add-RegionalResult $entry.Key $status
+    $source = if ($status -eq 'NOT TESTED') { 'Unexecuted' } else { 'Operator' }
+    Add-RegionalResult $entry.Key $status $source
 }
 [pscustomobject]@{
-    Schema = 1
+    Schema = 2
     TimeUtc = [DateTime]::UtcNow.ToString('o')
     ManualResultsReportedByOperator = [bool]$Interactive
     Results = $results.ToArray()

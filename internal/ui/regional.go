@@ -49,6 +49,13 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	target := strings.TrimSpace(action.Target)
 	var err error
 	switch action.Action {
+	case "validate_export":
+		if err = regional.ValidateProfileName(action.Name); err == nil {
+			if err = action.Profile.Validate(); err == nil {
+				writeJSON(w, map[string]any{"name": action.Name, "profile": action.Profile})
+				return
+			}
+		}
 	case "recover":
 		var list regional.Profiles
 		list, err = regional.RecoverProfiles(app.Dir())

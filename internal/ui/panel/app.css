@@ -31,7 +31,7 @@ body {
 input, textarea, .selectable { user-select: text; }
 button, input, select { font: inherit; color: inherit; }
 
-.shell { display: grid; grid-template-columns: 216px 1fr; height: 100vh; }
+.shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); height: 100vh; }
 .side {
   background: var(--side);
   border-right: 1px solid var(--line);
@@ -179,7 +179,7 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .loading { color: var(--muted); padding: 40px; }
 
 @media (max-width: 720px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .side { padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
   .side .brand, .side-foot { display: none; }
   nav { flex-direction: row; overflow-x: auto; }
@@ -245,3 +245,19 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+
+.regional-form fieldset { min-inline-size: 0; }
+.regional-form select, .regional-form input { min-width: 0; max-width: 100%; }
+#regional-network { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .regional-form label:has(input:not([type="checkbox"]), select) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .regional-form label input:not([type="checkbox"]), .regional-form select { width: 100%; }
+}
+
+.regional-dialog { max-width: calc(100vw - 2rem); background: var(--card); color: var(--text); border-color: var(--line); }
+.regional-dialog h2 { margin: 0 0 .75rem; }
+.regional-dialog form { display: flex; flex-wrap: wrap; gap: .5rem; }
+.regional-dialog::backdrop { background: rgb(0 0 0 / 65%); }

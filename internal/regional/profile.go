@@ -189,7 +189,11 @@ func WebURL(target string) error {
 		}
 	}
 	host := u.Hostname()
-	if _, err := netip.ParseAddr(host); err != nil {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if addr.Zone() != "" {
+			return errors.New("IPv6 zone identifiers are not supported")
+		}
+	} else {
 		ascii, err := idna.Lookup.ToASCII(host)
 		parts := strings.Split(strings.TrimSuffix(ascii, "."), ".")
 		if err != nil || ascii == "" || strings.HasPrefix(u.Host, "[") || numericURLLabel(parts[len(parts)-1]) {

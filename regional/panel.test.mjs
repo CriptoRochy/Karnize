@@ -121,3 +121,83 @@ test('profile switching isolates launch fields and locks edits until a save comp
     assert.equal(await page.locator('#regional-recover').isVisible(),true);
   } finally {await b.close()}
 });
+
+test('rebases independent edits and keeps launch choices explicit', { timeout: 20000 }, async () => {
+  const b = await chromium.launch({ executablePath: process.env.KARNIZE_TEST_CHROMIUM, channel: process.env.KARNIZE_TEST_CHANNEL });
+  try {
+    const page = await b.newPage({ viewport: { width: 360, height: 740 } });
+    page.setDefaultTimeout(4000);
+    let revision = 1;
+    let profile = { locale: 'en-CA', timezone: 'America/Vancouver', location: null };
+    let release;
+    let delaySave = false;
+    const registry = () => ({ profile, profiles: { active: 'A', revision: String(revision),
+      items: [{ id: 'A', name: 'Default', settings: profile }] } });
+    await page.route('http://localhost:3111/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/state') return route.fulfill({ json: { lang: 'en', goos: 'windows',
+        status: 'ok', settings: {} } });
+      if (path === '/api/countries') return route.fulfill({ json: [] });
+      if (path === '/api/region') {
+        if (route.request().method() === 'GET') return route.fulfill({ json: registry() });
+        const body = route.request().postDataJSON();
+        if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
+        if (body.action === 'validate_export') {
+          return route.fulfill({ status: 400, json: { error: 'Invalid time zone' } });
+        }
+        if (body.revision !== String(revision)) {
+          return route.fulfill({ status: 409, json: { error: 'Conflict' } });
+        }
+        if (delaySave) await new Promise(resolve => { release = resolve; });
+        profile = body.profile;
+        revision++;
+        return route.fulfill({ json: registry() });
+      }
+      return route.fulfill({ path: fileURLToPath(new URL('../internal/ui/panel' +
+        (path === '/' ? '/index.html' : path), import.meta.url)) });
+    });
+    await page.goto('http://localhost:3111/#regional');
+    const locate = selector => page.locator(selector);
+    await locate('[name=locale]:enabled').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+
+    await locate('[name=locale]').fill('fr-CA');
+    profile = { ...profile, timezone: 'America/Toronto' };
+    revision++;
+    await locate('[value=save]').click();
+    await locate('#regional-reload').click();
+    await page.waitForFunction(() => document.querySelector('[name=timezone]').value === 'America/Toronto');
+    assert.equal(await locate('[name=locale]').inputValue(), 'fr-CA');
+
+    await locate('#regional-list-boxes').click();
+    await page.getByText('The selected sandbox is unavailable.', { exact: false }).waitFor();
+    assert.equal(await locate('[name=box]').inputValue(), 'Karnize');
+
+    await locate('[name=timezone]').fill('No/SuchZone');
+    let downloaded = false;
+    page.on('download', () => { downloaded = true; });
+    await locate('[data-profile=export]').click();
+    await page.getByRole('button', { name: 'Export draft', exact: true }).click();
+    await page.getByText('Invalid time zone').waitFor();
+    assert.equal(downloaded, false);
+
+    await locate('[name=timezone]').fill('America/Toronto');
+    await locate('summary').click();
+    await locate('#regional-city').fill('Торонто');
+    await locate('#regional-city').press('Tab');
+    assert.equal(await locate('[name=latitude]').inputValue(), '43.6532');
+    delaySave = true;
+    await locate('[value=save]').click();
+    try {
+      const map = locate('.regional-map');
+      await map.scrollIntoViewIfNeeded();
+      const bounds = await map.boundingBox();
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      assert.equal(await locate('[name=latitude]').inputValue(), '43.6532');
+    } finally {
+      release?.();
+    }
+    await page.getByText('Region saved.').waitFor();
+    assert.equal(profile.location.latitude, 43.6532);
+  } finally { await b.close(); }
+});

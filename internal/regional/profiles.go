@@ -78,7 +78,7 @@ func decodeProfiles(raw []byte) (Profiles, error) {
 	}
 	seen, storage := map[string]bool{}, map[string]bool{}
 	for _, p := range list.Items {
-		if !profileIDPattern.MatchString(p.ID) || seen[p.ID] || p.Settings.Validate() != nil ||
+		if !profileIDPattern.MatchString(p.ID) || seen[p.ID] || ValidateProfileName(p.Name) != nil || p.Settings.Validate() != nil ||
 			p.Legacy != "" && (!legacyKeyPattern.MatchString(p.Legacy) || storage[p.Legacy]) {
 			return Profiles{}, errors.New("invalid profile registry entry")
 		}
@@ -94,6 +94,18 @@ func decodeProfiles(raw []byte) (Profiles, error) {
 var ErrProfileConflict = errors.New("profiles changed in another window; reload before saving")
 
 func profileName(name string) string { return strings.Join(strings.Fields(name), " ") }
+
+// ValidateProfileName checks the normalized name without modifying the registry.
+func ValidateProfileName(name string) error {
+	name = profileName(name)
+	if name == "" {
+		return errors.New("enter a profile name")
+	}
+	if len([]rune(name)) > 80 {
+		return errors.New("profile name must be at most 80 characters")
+	}
+	return nil
+}
 
 func nameKey(name string) string { return cases.Fold().String(norm.NFC.String(profileName(name))) }
 
@@ -167,13 +179,12 @@ func UpdateProfiles(dir, action, id, name string, p Profile, expected ...string)
 		return Profiles{}, ErrProfileConflict
 	}
 	name = profileName(name)
-	if len([]rune(name)) > 80 {
-		return Profiles{}, errors.New("profile name must be at most 80 characters")
+	if action == "save" || action == "create" || action == "import" || action == "duplicate" {
+		if err := ValidateProfileName(name); err != nil {
+			return Profiles{}, err
+		}
 	}
 	if action == "create" || action == "import" || action == "duplicate" {
-		if name == "" {
-			return Profiles{}, errors.New("enter a profile name")
-		}
 		if err := p.Validate(); err != nil {
 			return Profiles{}, err
 		}

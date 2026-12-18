@@ -203,3 +203,35 @@ func TestLocationJSONRequiresBothCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBlankProfileNameDoesNotWriteRegistry(t *testing.T) {
+	dir := t.TempDir()
+	list, err := ReadProfiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateProfiles(dir, "save", list.Active, "   ", Default(), list.Revision); err == nil {
+		t.Fatal("accepted a blank profile name")
+	}
+	next, err := ReadProfiles(dir)
+	if err != nil || next.Revision != list.Revision {
+		t.Fatalf("rejected save changed the registry: %+v, %v", next, err)
+	}
+	list.Items[0].Name = ""
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeProfiles(raw); err == nil {
+		t.Fatal("accepted a blank name in the registry")
+	}
+}
+
+func TestWebURLRejectsIPv6Scope(t *testing.T) {
+	if WebURL("http://[fe80::1%25eth0]") == nil {
+		t.Fatal("accepted a URL Chromium cannot parse")
+	}
+	if err := WebURL("https://[2001:db8::1]:8443/path"); err != nil {
+		t.Fatal(err)
+	}
+}
