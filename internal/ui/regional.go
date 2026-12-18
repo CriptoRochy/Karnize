@@ -32,13 +32,14 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	var action struct {
-		Revision string           `json:"revision"`
-		Action   string           `json:"action"`
-		Target   string           `json:"target"`
-		ID       string           `json:"id"`
-		Name     string           `json:"name"`
-		Box      string           `json:"box"`
-		Profile  regional.Profile `json:"profile"`
+		Revision          string           `json:"revision"`
+		Action            string           `json:"action"`
+		Target            string           `json:"target"`
+		ID                string           `json:"id"`
+		Name              string           `json:"name"`
+		UseWindowsNetwork bool             `json:"use_windows_network"`
+		Box               string           `json:"box"`
+		Profile           regional.Profile `json:"profile"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	d.DisallowUnknownFields()
@@ -104,7 +105,28 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			writeJSON(w, map[string]any{"boxes": boxes})
 			return
 		}
+	case "discover_applications":
+		writeJSON(w, map[string]any{"applications": regional.DiscoverApplications()})
+		return
+	case "applications":
+		var apps []regional.Application
+		apps, err = regional.ReadApplications(app.Dir())
+		if err == nil {
+			writeJSON(w, map[string]any{"applications": apps})
+			return
+		}
+	case "application_add", "application_remove":
+		var apps []regional.Application
+		apps, err = regional.UpdateApplications(app.Dir(), action.ID, action.Name, target, strings.TrimSpace(action.Box), action.Action == "application_remove")
+		if err == nil {
+			writeJSON(w, map[string]any{"applications": apps})
+			return
+		}
 	case "native":
+		if !action.UseWindowsNetwork {
+			respondError(http.StatusPreconditionFailed, "Protected EXE launch is unavailable: the available network policy cannot isolate this Sandboxie session")
+			return
+		}
 		var result regional.NativeResult
 		result, err = regional.ConfirmedNativeLaunch(r.Context(), target, strings.TrimSpace(action.Box))
 		if err == nil {

@@ -22,7 +22,9 @@ test('regional form keeps edits and routes keyboard actions during state polling
           return route.fulfill({ json: [] });
         case '/api/region':
           if (route.request().method() === 'POST') {
-            posts.push(route.request().postDataJSON());
+            const request = route.request().postDataJSON();
+            if (request.action === 'applications') return route.fulfill({ json: { applications: [] } });
+            posts.push(request);
             return route.fulfill({ json: posts.at(-1).action === 'web' ?
               { observed: { locale: 'fr-CA', timezone: 'Europe/Berlin' } } : {} });
           }
@@ -65,8 +67,12 @@ test('regional form keeps edits and routes keyboard actions during state polling
     const exe = page.locator('[name=exe]');
     await exe.fill('C:\\Apps\\Demo.exe');
     await exe.press('Enter');
+    await page.getByText('Запуск остановлен.', { exact:false }).waitFor();
+    assert.equal(posts.some(post => post.action === 'native'), false);
+    await page.locator('[name=windows_network]').check();
+    await exe.press('Enter');
     await page.getByText('Sandboxie приняла запрос на запуск.', {exact:false}).waitFor();
-    assert.deepEqual(posts.at(-1), { action: 'native', target: 'C:\\Apps\\Demo.exe', box: 'Karnize' });
+    assert.deepEqual(posts.at(-1), { action: 'native', target: 'C:\\Apps\\Demo.exe', box: 'Karnize', use_windows_network: true });
   } finally {
     await browser.close();
   }
@@ -88,6 +94,7 @@ test('profile switching isolates launch fields and locks edits until a save comp
         if(damaged) return route.fulfill({json:{error:'damaged'}});
         if(route.request().method()==='POST') {
           const body=route.request().postDataJSON();
+          if (body.action === 'applications') return route.fulfill({json:{applications:[]}});
           assert.equal(body.revision,String(revision));
           revision++;
           if(body.action==='select') active=body.id;
@@ -141,6 +148,7 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
       if (path === '/api/region') {
         if (route.request().method() === 'GET') return route.fulfill({ json: registry() });
         const body = route.request().postDataJSON();
+        if (body.action === 'applications') return route.fulfill({ json: { applications: [] } });
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
         if (body.action === 'validate_export') {
           return route.fulfill({ status: 400, json: { error: 'Invalid time zone' } });

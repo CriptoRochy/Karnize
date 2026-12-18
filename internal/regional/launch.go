@@ -144,6 +144,7 @@ func launchNative(parent context.Context, starter, target, box string) error {
 	if err != nil {
 		return err
 	}
+	target = args[1]
 	info, err := os.Stat(target)
 	if err != nil || !info.Mode().IsRegular() {
 		return errors.New("EXE file was not found")

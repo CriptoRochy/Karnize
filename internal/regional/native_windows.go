@@ -141,9 +141,11 @@ func sandboxProcessPath(pid uint32) string {
 }
 
 func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeResult, error) {
-	if _, err := NativeArgs(target, box); err != nil {
+	args, err := NativeArgs(target, box)
+	if err != nil {
 		return NativeResult{}, err
 	}
+	target = args[1]
 	starter, err := sandboxieStarter()
 	if err != nil {
 		return NativeResult{}, err

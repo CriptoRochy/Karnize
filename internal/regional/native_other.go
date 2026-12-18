@@ -15,3 +15,5 @@ func ConfirmedNativeLaunch(ctx context.Context, target, box string) (NativeResul
 }
 
 func replaceProfileFile(source, target string) error { return os.Rename(source, target) }
+
+func DiscoverApplications() []Application { return nil }

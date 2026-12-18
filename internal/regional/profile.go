@@ -216,6 +216,10 @@ func numericURLLabel(label string) bool {
 var boxName = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
 func NativeArgs(target, box string) ([]string, error) {
+	target = strings.TrimSpace(target)
+	if len(target) >= 2 && target[0] == '"' && target[len(target)-1] == '"' {
+		target = target[1 : len(target)-1]
+	}
 	if !boxName.MatchString(box) {
 		return nil, errors.New("enter the name of a Sandboxie box (letters, digits or underscore)")
 	}

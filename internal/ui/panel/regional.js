@@ -94,14 +94,32 @@ function regional() {
     </form>
     <form id="regional-native">
     <fieldset disabled>
-      <legend>${local("Приложение Windows через Sandboxie", "Windows app through Sandboxie")}</legend>
+      <legend>${local("Приложения Windows", "Windows apps")}</legend>
+      <label>${local("Сохранённые приложения", "Saved applications")}
+        <select id="regional-applications"><option value="">${local("Новый EXE", "New EXE")}</option></select>
+      </label>
+      <div class="regional-actions">
+        <button type="button" id="regional-add-app">${local("Добавить в список", "Add to list")}</button>
+        <button type="button" id="regional-remove-app">${local("Убрать из списка", "Remove from list")}</button>
+      </div>
+      <label id="regional-discovered-row" hidden>${local("Найденные приложения", "Detected applications")}
+        <select id="regional-discovered"></select>
+      </label>
       <label>EXE <input name="exe" placeholder="C:\\Apps\\App.exe"></label>
-      <button type="button" id="regional-browse">${local("Обзор…", "Browse…")}</button>
-      <label>${local("Имя песочницы", "Sandbox name")} <input name="box" value="Karnize" list="regional-boxes" maxlength="32"></label>
+      <label>${local("Песочница", "Sandbox")} <input name="box" value="Karnize" list="regional-boxes" maxlength="32"></label>
       <datalist id="regional-boxes"></datalist>
-      <button type="button" id="regional-list-boxes">${local("Обновить список песочниц", "Refresh sandbox list")}</button>
-      <p>${local("Приложение получает системный регион Windows. Маршрут задаётся отдельно в Windows или Happ.", "The app uses the Windows system region. Configure its route separately in Windows or Happ.")}</p>
-      <button type="submit" name="action" value="native" formnovalidate>${local("Запустить EXE", "Launch EXE")}</button>
+      <div class="regional-actions">
+        <button type="button" id="regional-discover">${local("Найти приложения", "Find applications")}</button>
+        <button type="button" id="regional-browse">${local("Выбрать EXE…", "Choose EXE…")}</button>
+        <button type="button" id="regional-list-boxes">${local("Найти песочницы", "Find sandboxes")}</button>
+      </div>
+      <p class="regional-network-notice">${local("Защищённый маршрут для EXE недоступен. При запуске через сеть Windows обрыв Happ может оставить приложению прямой доступ в интернет.", "A protected EXE route is unavailable. With Windows networking, the app may reach the internet directly when Happ disconnects.")}</p>
+      <label class="regional-network-choice"><input type="checkbox" name="windows_network">
+        ${local("Разрешить этому запуску использовать сеть Windows", "Allow Windows networking for this launch")}
+      </label>
+      <div class="regional-actions">
+        <button type="submit" name="action" value="native" formnovalidate>${local("Запустить EXE", "Launch EXE")}</button>
+      </div>
     </fieldset>
     </form>
     <button type="button" id="regional-discard" disabled>${local("Отменить изменения", "Discard changes")}</button>
@@ -171,6 +189,8 @@ async function loadRegionalForm() {
       fields.url.value = "";
       form.querySelector("#regional-city").value = "";
       resetMap();
+      form.querySelector("#regional-applications").value = "";
+      native.elements.windows_network.checked = false;
       native.elements.exe.value = "";
       native.elements.box.value = native.elements.box.defaultValue;
     }
@@ -421,6 +441,73 @@ async function loadRegionalForm() {
     });
   }
 
+  const appPicker = form.querySelector("#regional-applications");
+  let savedApplications = [];
+  let detectedApplications = [];
+  const detectedPicker = form.querySelector("#regional-discovered");
+  detectedPicker.addEventListener("change", () => {
+    const entry = detectedApplications.find(app => app.path === detectedPicker.value);
+    if (!entry) return;
+    appPicker.value = "";
+    native.elements.exe.value = entry.path;
+    native.elements.windows_network.checked = false;
+  });
+  form.querySelector("#regional-discover").addEventListener("click", async () => {
+    if (pending) return;
+    const unlock = lockControls();
+    try {
+      const result = await profileAction({action:"discover_applications"});
+      if (!form.isConnected) return;
+      detectedApplications = result.applications;
+      detectedPicker.replaceChildren(new Option(local("Выбрать приложение", "Choose an application"), ""));
+      for (const app of detectedApplications) detectedPicker.add(new Option(app.name, app.path));
+      form.querySelector("#regional-discovered-row").hidden = !detectedApplications.length;
+      output.textContent = detectedApplications.length
+        ? local("Выберите найденное приложение.", "Select a detected application.")
+        : local("Приложения в App Paths не найдены. Выберите EXE вручную.", "No apps were found in App Paths. Choose an EXE manually.");
+    } catch (error) {
+      output.textContent = error.message;
+    } finally { unlock(); }
+  });
+  function renderApplications(applications, selected = "") {
+    savedApplications = applications;
+    appPicker.replaceChildren(new Option(local("Новый EXE", "New EXE"), ""));
+    for (const app of applications) {
+      appPicker.add(new Option(`${app.name} · ${app.box}`, app.id));
+    }
+    appPicker.value = selected;
+  }
+
+  appPicker.addEventListener("change", () => {
+    const app = savedApplications.find(entry => entry.id === appPicker.value);
+    native.elements.exe.value = app?.path ?? "";
+    native.elements.box.value = app?.box ?? native.elements.box.defaultValue;
+    native.elements.windows_network.checked = false;
+  });
+
+  async function updateApplications(action) {
+    if (pending) return;
+    const id = appPicker.value;
+    if (action === "application_remove" && !id) return;
+    const target = native.elements.exe.value.trim();
+    const box = native.elements.box.value.trim();
+    const name = detectedApplications.find(app => app.path === target)?.name;
+    const unlock = lockControls();
+    try {
+      const result = await profileAction({action, id, target, box, name});
+      if (!form.isConnected) return;
+      if (!Array.isArray(result.applications)) return;
+      renderApplications(result.applications,
+        action === "application_add" ? result.applications.at(-1)?.id : "");
+      if (action === "application_remove") appPicker.dispatchEvent(new Event("change"));
+    } catch (error) {
+      output.textContent = error.message;
+    } finally { unlock(); }
+  }
+
+  form.querySelector("#regional-add-app").addEventListener("click", () => updateApplications("application_add"));
+  form.querySelector("#regional-remove-app").addEventListener("click", () => updateApplications("application_remove"));
+
   async function nativeControl(action) {
     if (pending) return;
     const unlock = lockControls();
@@ -592,6 +679,13 @@ async function loadRegionalForm() {
     if (!action || pending) return;
     const payload = { action };
     if (action === "native") {
+      if (!native.elements.windows_network.checked) {
+        output.textContent = local("Запуск остановлен. Защищённый маршрут для EXE недоступен.",
+          "Launch blocked. A protected EXE route is unavailable.");
+        return;
+      }
+      payload.use_windows_network = true;
+      native.elements.windows_network.checked = false;
       payload.target = native.elements.exe.value;
       payload.box = native.elements.box.value;
     } else {
@@ -669,6 +763,8 @@ async function loadRegionalForm() {
     }
   }
   await loadData(true);
+  if (!form.isConnected || pending) return;
+  await updateApplications("applications");
 }
 
 window.addEventListener("beforeunload", event => {
