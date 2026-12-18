@@ -35,3 +35,7 @@ func ConfirmedOfflineLaunch(context.Context, string, string) (NativeResult, erro
 func (*HappSandboxes) Launch(context.Context, context.Context, string, string, string, string) (NativeResult, error) {
 	return NativeResult{}, ErrSandboxHappFeatures
 }
+
+func DiscoverHappProxy(context.Context) ([]HappCandidate, error) {
+	return nil, errors.New("Happ discovery requires Windows")
+}

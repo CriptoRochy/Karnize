@@ -65,6 +65,13 @@ function regional() {
           </label>
           <button type="button" data-setup-create disabled>${local("Создать песочницу", "Create sandbox")}</button>
         </div>
+        <div class="regional-actions">
+          <button type="button" data-setup-discover disabled>${local("Найти SOCKS5 Happ", "Find Happ SOCKS5")}</button>
+        </div>
+        <div data-setup-candidate-row hidden>
+          <label>${local("Найденный адрес", "Detected endpoint")} <select data-setup-candidates></select></label>
+          <button type="button" data-setup-candidate-use disabled>${local("Использовать адрес", "Use endpoint")}</button>
+        </div>
         <label>${local("Локальный прокси из Happ", "Local proxy from Happ")}
           <input data-setup-proxy placeholder="socks5://127.0.0.1:10808" maxlength="128">
         </label>
@@ -72,6 +79,7 @@ function regional() {
           <button type="button" data-setup-probe disabled>${local("Проверить адрес", "Verify endpoint")}</button>
           <button type="button" data-setup-apply disabled>${local("Сохранить прокси", "Save proxy")}</button>
           <button type="button" data-setup-exit disabled>${local("Подставить IP для Edge", "Use IP for Edge")}</button>
+          <button type="button" data-setup-exit-native disabled>${local("Подставить IP для EXE", "Use IP for EXE")}</button>
           <button type="button" data-setup-close>${local("Закрыть", "Close")}</button>
         </div>
         <p data-setup-message role="status"></p>
@@ -527,7 +535,7 @@ async function loadRegionalForm() {
   });
   const setup = form.querySelector("#regional-setup");
   const setupTrigger = form.querySelector("#regional-open-setup");
-  const setupUI = Object.fromEntries(["components", "box", "select", "box-name", "create-row", "create", "offline", "proxy", "probe", "apply", "exit", "close", "message"]
+  const setupUI = Object.fromEntries(["components", "box", "select", "box-name", "create-row", "create", "offline", "discover", "candidate-row", "candidates", "candidate-use", "proxy", "probe", "apply", "exit", "exit-native", "close", "message"]
     .map(key => [key, setup.querySelector(`[data-setup-${key}]`)]));
   let setupBusy = false;
   let setupLoaded = false;
@@ -538,10 +546,15 @@ async function loadRegionalForm() {
 
   function updateSetupControls() {
     const verified = Boolean(verifiedProxy && verifiedProxy.input === setupUI.proxy.value.trim());
+    setupUI.discover.disabled = setupBusy || !setupLoaded;
+    setupUI["candidate-row"].hidden = setupUI.candidates.options.length === 0;
+    setupUI.candidates.disabled = setupBusy;
+    setupUI["candidate-use"].disabled = setupBusy || !setupUI.candidates.value;
     setupUI.proxy.disabled = setupBusy || !setupLoaded;
     setupUI.probe.disabled = setupBusy || !setupLoaded || !setupUI.proxy.value.trim();
     setupUI.apply.disabled = setupBusy || !verified;
     setupUI.exit.disabled = setupBusy || !verified || previousProxy !== verifiedProxy.proxy;
+    setupUI["exit-native"].disabled = setupUI.exit.disabled || !previousProxy.startsWith("socks5://");
     setupUI.select.disabled = setupBusy || !setupUI.box.value;
     setupUI.box.disabled = setupBusy || !setupUI.box.options.length;
     setupUI["create-row"].hidden = !sandboxCreationAvailable;
@@ -563,6 +576,8 @@ async function loadRegionalForm() {
   function setupError(error) {
     const errors = {
       invalid_happ_proxy: local("Укажите локальный HTTP или SOCKS5 прокси с портом.", "Enter a local HTTP or SOCKS5 proxy with a port."),
+      happ_discovery_unavailable: local("Windows не предоставила список локальных подключений. Введите адрес из Happ вручную.",
+        "Windows did not provide the list of local listeners. Enter the endpoint from Happ manually."),
       happ_proxy_unverified: local("Два сервиса не подтвердили один выходной IP. Проверьте подключение и адрес прокси в Happ.",
         "Two services did not confirm the same exit IP. Check the connection and proxy endpoint in Happ."),
       happ_proxy_changed: local("Настройки изменились в другом окне. Откройте настройку заново.",
@@ -601,6 +616,7 @@ async function loadRegionalForm() {
     setupUI.components.replaceChildren();
     setupUI.box.replaceChildren();
     setupUI.proxy.value = "";
+    setupUI.candidates.replaceChildren();
     setupUI.message.textContent = local("Проверяем компоненты…", "Checking components…");
     updateSetupControls();
     setup.showModal();
@@ -664,6 +680,35 @@ async function loadRegionalForm() {
     } finally { setupBusy = false; updateSetupControls(); }
   });
 
+  setupUI.discover.addEventListener("click", async () => {
+    if (setupUI.discover.disabled) return;
+    setupBusy = true;
+    setupUI.candidates.replaceChildren();
+    updateSetupControls();
+    setupUI.message.textContent = local("Ищем локальный SOCKS5 Happ…", "Looking for a local Happ SOCKS5 endpoint…");
+    try {
+      const result = await setupRequest("setup_discover_happ");
+      if (!setup.open || !form.isConnected) return;
+      for (const candidate of result.candidates) {
+        setupUI.candidates.add(new Option(`${candidate.endpoint} · ${candidate.process}`, candidate.endpoint));
+      }
+      setupUI.message.textContent = setupUI.candidates.options.length
+        ? local("Выберите найденный адрес, затем проверьте выходной IP.", "Choose a detected endpoint, then verify its exit IP.")
+        : local("Локальный SOCKS5 не найден. Запустите Happ или скопируйте адрес из его настроек.",
+          "No local SOCKS5 endpoint was found. Start Happ or copy the endpoint from its settings.");
+    } catch (error) {
+      setupUI.message.textContent = setupError(error);
+    } finally { setupBusy = false; updateSetupControls(); }
+  });
+  setupUI["candidate-use"].addEventListener("click", () => {
+    if (setupUI["candidate-use"].disabled) return;
+    setupUI.proxy.value = setupUI.candidates.value;
+    verifiedProxy = null;
+    updateSetupControls();
+    setupUI.proxy.focus();
+  });
+  setupUI.candidates.addEventListener("change", updateSetupControls);
+
   setupUI.proxy.addEventListener("input", updateSetupControls);
   setupUI.box.addEventListener("change", updateSetupControls);
   setupUI.close.addEventListener("click", () => setup.close());
@@ -698,6 +743,14 @@ async function loadRegionalForm() {
     if (setupUI.exit.disabled) return;
     fields.expected_exit.value = verifiedProxy.ip;
     setup.close();
+  });
+
+  setupUI["exit-native"].addEventListener("click", () => {
+    if (setupUI["exit-native"].disabled) return;
+    native.elements.native_expected_exit.value = verifiedProxy.ip;
+    native.querySelector(".regional-happ-native").open = true;
+    setup.close();
+    native.elements.native_expected_exit.focus();
   });
 
   function chooseExport() {

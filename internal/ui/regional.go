@@ -61,6 +61,16 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	case "setup_status":
 		writeJSON(w, map[string]any{"setup": regional.RegionalSetup(), "proxy": s.G.HappProxy()})
 		return
+	case "setup_discover_happ":
+		scan, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+		candidates, err := regional.DiscoverHappProxy(scan)
+		if err != nil {
+			respondError(http.StatusServiceUnavailable, "happ_discovery_unavailable")
+			return
+		}
+		writeJSON(w, map[string]any{"candidates": candidates})
+		return
 	case "setup_create_sandbox":
 		name := strings.TrimSpace(action.Box)
 		if err := regional.CreateSandbox(r.Context(), name, action.Offline); err != nil {

@@ -30,6 +30,7 @@ $manual = [ordered]@{
     UpgradePreservesSessions = 'Verify an existing Edge session remains available after installing the update.'
     ConnectionSetup = 'Open connection setup. Compare Sandboxie boxes and service state with Windows, reject an invalid Happ endpoint, then verify and save a real loopback Happ proxy. Confirm that filling the Edge exit IP is explicit.'
     SandboxieCreate = 'Create a new standard box in connection setup, verify it in Sandboxie Plus and select it. Try a duplicate disabled box name and verify its original configuration is preserved.'
+    HappProxyDiscovery = 'Start Happ with an unauthenticated loopback SOCKS5 endpoint, including a nondefault port. Verify the setup finds it without modifying the saved endpoint. Select it, verify egress, and save explicitly. Stop Happ and verify an unrelated local SOCKS5 listener is not suggested.'
     SandboxieList = 'Refresh the sandbox list and compare the entries with Sandboxie Plus.'
     ExePicker = 'Select and cancel a harmless EXE with Unicode and spaces in its path.'
     SandboxieSelection = 'Refresh with an unavailable sandbox name. Verify selection is retained and launch is refused.'
