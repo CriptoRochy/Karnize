@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/config"
+	"github.com/CriptoRochy/Karnize/internal/netwatch"
 )
 
 type LaunchResult struct {
@@ -27,9 +29,26 @@ type LaunchResult struct {
 type Browser struct {
 	mu     sync.Mutex
 	active bool
+	gate   *webGate
 }
 
-func (b *Browser) Launch(lifetime context.Context, directory, target, proxy string, p Profile) (LaunchResult, error) {
+// NetworkStatus reports the state of the relay for the current Edge session.
+func (b *Browser) NetworkStatus() string {
+	b.mu.Lock()
+	gate := b.gate
+	b.mu.Unlock()
+	if gate == nil {
+		return ""
+	}
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	if gate.allowed && gate.ctx.Err() == nil {
+		return "allowed"
+	}
+	return "blocked"
+}
+
+func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, expectedExit string, p Profile) (LaunchResult, error) {
 	if runtime.GOOS != "windows" {
 		return LaunchResult{}, errors.New("regional launch is available on Windows")
 	}
@@ -40,11 +59,19 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy stri
 	if err != nil || u == nil {
 		return LaunchResult{}, errors.New("configure the local Happ proxy in Karnize settings")
 	}
-	conn, err := net.DialTimeout("tcp", u.Host, 2*time.Second)
-	if err != nil {
-		return LaunchResult{}, errors.New("Happ proxy is unavailable")
+	var expected netip.Addr
+	if expectedExit != "" {
+		expected, err = parseExpectedExit(expectedExit)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+	} else {
+		conn, err := net.DialTimeout("tcp", u.Host, 2*time.Second)
+		if err != nil {
+			return LaunchResult{}, errors.New("Happ proxy is unavailable")
+		}
+		conn.Close()
 	}
-	_ = conn.Close()
 
 	exe, err := os.Executable()
 	if err != nil {
@@ -67,10 +94,6 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy stri
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return LaunchResult{}, err
 	}
-	input, err := json.Marshal(map[string]any{"directory": directory, "target": target, "proxy": u.String(), "profile": p})
-	if err != nil {
-		return LaunchResult{}, err
-	}
 
 	b.mu.Lock()
 	if b.active {
@@ -82,9 +105,29 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy stri
 	reset := func() {
 		b.mu.Lock()
 		b.active = false
+		b.gate = nil
 		b.mu.Unlock()
 	}
 	ctx, cancel := context.WithCancel(lifetime)
+	endpoint := u.String()
+	if expected.IsValid() {
+		gate, err := startWebGate(ctx, u, expected, netwatch.HappIP)
+		if err != nil {
+			cancel()
+			reset()
+			return LaunchResult{}, err
+		}
+		b.mu.Lock()
+		b.gate = gate
+		b.mu.Unlock()
+		endpoint = gate.endpoint()
+	}
+	input, err := json.Marshal(map[string]any{"directory": directory, "target": target, "proxy": endpoint, "profile": p})
+	if err != nil {
+		cancel()
+		reset()
+		return LaunchResult{}, err
+	}
 	cmd := exec.CommandContext(ctx, node, launcher)
 	cmd.Stdin = bytes.NewReader(input)
 	output, err := cmd.StdoutPipe()

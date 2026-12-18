@@ -1,0 +1,171 @@
+package regional
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/CriptoRochy/Karnize/internal/netwatch"
+)
+
+const webProbeTimeout = 3 * time.Second
+
+type webProbe func(context.Context, *url.URL, time.Duration) (netwatch.IPResult, error)
+
+// webGate relays TCP exclusively to the configured proxy. A change in the
+// observed exit closes both sides of existing connections without exiting Edge.
+type webGate struct {
+	listener net.Listener
+	ctx      context.Context
+	cancel   context.CancelFunc
+	upstream *url.URL
+	expected netip.Addr
+	probe    webProbe
+
+	mu      sync.Mutex
+	allowed bool
+	clients map[net.Conn]net.Conn
+}
+
+func parseExpectedExit(raw string) (netip.Addr, error) {
+	ip, err := netip.ParseAddr(strings.TrimSpace(raw))
+	ip = ip.Unmap()
+	if err != nil || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return netip.Addr{}, errors.New("enter an allowed public IPv4 or IPv6 address")
+	}
+	return ip, nil
+}
+
+func startWebGate(parent context.Context, upstream *url.URL, expected netip.Addr, probe webProbe) (*webGate, error) {
+	ctx, cancel := context.WithCancel(parent)
+	g := &webGate{
+		ctx: ctx, cancel: cancel, upstream: upstream, expected: expected,
+		probe: probe, clients: make(map[net.Conn]net.Conn),
+	}
+	if !g.check() {
+		cancel()
+		return nil, errors.New("the configured proxy did not confirm the allowed exit IP")
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	g.listener = listener
+	go g.accept()
+	go g.watch()
+	return g, nil
+}
+
+func (g *webGate) endpoint() string {
+	return g.upstream.Scheme + "://" + g.listener.Addr().String()
+}
+
+func (g *webGate) close() {
+	g.cancel()
+	g.listener.Close()
+	g.setAllowed(false)
+}
+
+func (g *webGate) check() bool {
+	ctx, cancel := context.WithTimeout(g.ctx, webProbeTimeout)
+	defer cancel()
+	result, err := g.probe(ctx, g.upstream, webProbeTimeout)
+	ip, parseErr := netip.ParseAddr(result.IP)
+	allowed := err == nil && ctx.Err() == nil && result.Confirmed(2) &&
+		parseErr == nil && ip.Unmap() == g.expected
+	g.setAllowed(allowed)
+	return allowed
+}
+
+func (g *webGate) setAllowed(allowed bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.allowed = allowed && g.ctx.Err() == nil
+	if g.allowed {
+		return
+	}
+	for client, upstream := range g.clients {
+		client.Close()
+		if upstream != nil {
+			upstream.Close()
+		}
+		delete(g.clients, client)
+	}
+}
+
+func (g *webGate) watch() {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	defer g.close()
+	for {
+		select {
+		case <-g.ctx.Done():
+			return
+		case <-tick.C:
+			g.check()
+		}
+	}
+}
+
+func (g *webGate) accept() {
+	for {
+		client, err := g.listener.Accept()
+		if err != nil {
+			g.close()
+			return
+		}
+		g.mu.Lock()
+		allowed := g.allowed && g.ctx.Err() == nil && len(g.clients) < 128
+		if allowed {
+			g.clients[client] = nil
+		}
+		g.mu.Unlock()
+		if allowed {
+			go g.relay(client)
+		} else {
+			client.Close()
+		}
+	}
+}
+
+func (g *webGate) relay(client net.Conn) {
+	defer client.Close()
+	defer func() {
+		g.mu.Lock()
+		delete(g.clients, client)
+		g.mu.Unlock()
+	}()
+	upstream, err := (&net.Dialer{Timeout: webProbeTimeout}).DialContext(g.ctx, "tcp", g.upstream.Host)
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	g.mu.Lock()
+	_, stillAllowed := g.clients[client]
+	if stillAllowed {
+		g.clients[client] = upstream
+	}
+	g.mu.Unlock()
+	if !stillAllowed {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := io.Copy(upstream, client); err != nil {
+			upstream.Close()
+		} else {
+			upstream.(*net.TCPConn).CloseWrite()
+		}
+	}()
+	io.Copy(client, upstream)
+	client.Close()
+	<-done
+}

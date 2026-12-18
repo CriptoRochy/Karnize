@@ -43,6 +43,7 @@ function regional() {
   return `<section id="regional-form" class="regional-form">
     <div id="regional-network">
       <div data-regional-observation></div>
+      <p data-regional-web-network role="status" hidden></p>
       <button class="btn" type="button" data-op="check_happ_now">${t("check")}</button>
       <a href="#settings">${t("happ_proxy")}</a>
     </div>
@@ -86,6 +87,10 @@ function regional() {
         </div>
         <small>Natural Earth · <span data-map-position></span></small>
       </details>
+      <label>${local("Разрешённый публичный IP (необязательно)", "Allowed public IP (optional)")}
+        <input name="expected_exit" placeholder="IPv4 / IPv6" maxlength="64">
+      </label>
+      <p class="meta">${local("С указанным IP Karnize проверяет выход через Happ и закрывает соединения прокси, если проверка перестаёт проходить.", "With an IP set, Karnize checks Happ egress and closes proxy connections when verification fails.")}</p>
       <label>URL <input name="url" type="url" placeholder="https://example.com"></label>
       <p>${local("Трафик браузера использует прокси Happ из настроек.", "Browser traffic uses the Happ proxy from Settings.")}</p>
       <button type="submit" name="action" value="save" formnovalidate>${local("Сохранить регион", "Save region")}</button>
@@ -136,6 +141,12 @@ function updateRegionalNetwork() {
     const checkedAt = S.happ?.checkedAt ? new Date(S.happ.checkedAt).toLocaleTimeString() : "";
     const route = ["active", "starting", "stopping", "stopped"].includes(S.routerStatus)
       ? t("router_" + S.routerStatus) : "";
+    const gate = panel.querySelector("[data-regional-web-network]");
+    gate.hidden = !S.regionalWebNetwork;
+    const en = S.lang === "en";
+    gate.textContent = S.regionalWebNetwork === "allowed"
+      ? (en ? "Edge · proxy exit IP verified" : "Edge · выходной IP прокси подтверждён")
+      : (en ? "Edge · proxy connections blocked" : "Edge · соединения через прокси заблокированы");
     const elapsed = S.happ?.durationMs ? S.happ.durationMs + " ms" : "";
     panel.querySelector("[data-op=check_happ_now]").disabled = Boolean(S.happ?.checking) || !S.settings.happ_proxy;
     panel.querySelector("[data-regional-observation]").innerHTML = happTile() +
@@ -187,6 +198,7 @@ async function loadRegionalForm() {
     revision = registry?.revision ?? "";
     if (previous !== active) {
       fields.url.value = "";
+      fields.expected_exit.value = "";
       form.querySelector("#regional-city").value = "";
       resetMap();
       form.querySelector("#regional-applications").value = "";
@@ -691,6 +703,8 @@ async function loadRegionalForm() {
     } else {
       if (action === "web") {
         payload.target = fields.url.value;
+        const expected = fields.expected_exit.value.trim();
+        if (expected) payload.expected_exit = expected;
         if (!payload.target.trim()) {
           output.textContent = local("Введите адрес сайта.", "Enter a website URL.");
           return;
