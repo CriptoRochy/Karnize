@@ -209,6 +209,10 @@ func ReadSandboxSnapshot(ctx context.Context, box string) (SandboxSnapshot, erro
 }
 
 func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeResult, error) {
+	return confirmedNativeLaunch(parent, target, box, nil)
+}
+
+func confirmedNativeLaunch(parent context.Context, target, box string, preflight func(context.Context, string, string) error) (NativeResult, error) {
 	args, err := NativeArgs(target, box)
 	if err != nil {
 		return NativeResult{}, err
@@ -223,6 +227,13 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 		return NativeResult{}, err
 	}
 	before, queryErr := sandboxPIDs(parent, starter, box)
+	if preflight != nil {
+		ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+		defer cancel()
+		if err := preflight(ctx, starter, box); err != nil {
+			return NativeResult{}, err
+		}
+	}
 	launchTime := time.Now().UTC()
 	if err := launchNative(parent, starter, target, box); err != nil {
 		return NativeResult{}, err

@@ -60,6 +60,9 @@ function regional() {
           </label>
           <p class="meta">${local("Создаёт стандартную песочницу. Для EXE действует политика сети Sandboxie и Windows.",
             "Creates a standard sandbox. EXEs follow the Sandboxie and Windows network policy.")}</p>
+          <label class="regional-network-choice"><input type="checkbox" data-setup-offline>
+            ${local("Создать песочницу без сети (WFP)", "Create an offline sandbox (WFP)")}
+          </label>
           <button type="button" data-setup-create disabled>${local("Создать песочницу", "Create sandbox")}</button>
         </div>
         <label>${local("Локальный прокси из Happ", "Local proxy from Happ")}
@@ -151,6 +154,7 @@ function regional() {
       </label>
       <div class="regional-actions">
         <button type="submit" name="action" value="native" formnovalidate>${local("Запустить EXE", "Launch EXE")}</button>
+        <button type="submit" name="action" value="native_offline" formnovalidate>${local("Запустить без сети", "Launch offline")}</button>
         <button type="button" id="regional-sandbox-processes">${local("Проверить процессы песочницы", "Check sandbox processes")}</button>
       </div>
       <div id="regional-process-snapshot" class="regional-process-snapshot" hidden>
@@ -452,11 +456,12 @@ async function loadRegionalForm() {
   });
   const setup = form.querySelector("#regional-setup");
   const setupTrigger = form.querySelector("#regional-open-setup");
-  const setupUI = Object.fromEntries(["components", "box", "select", "box-name", "create-row", "create", "proxy", "probe", "apply", "exit", "close", "message"]
+  const setupUI = Object.fromEntries(["components", "box", "select", "box-name", "create-row", "create", "offline", "proxy", "probe", "apply", "exit", "close", "message"]
     .map(key => [key, setup.querySelector(`[data-setup-${key}]`)]));
   let setupBusy = false;
   let setupLoaded = false;
   let sandboxCreationAvailable = false;
+  let sandboxWFPAvailable = false;
   let previousProxy = "";
   let verifiedProxy = null;
 
@@ -470,6 +475,7 @@ async function loadRegionalForm() {
     setupUI.box.disabled = setupBusy || !setupUI.box.options.length;
     setupUI["create-row"].hidden = !sandboxCreationAvailable;
     setupUI["box-name"].disabled = setupBusy || !sandboxCreationAvailable;
+    setupUI.offline.disabled = setupBusy || !sandboxWFPAvailable;
     setupUI.create.disabled = setupBusy || !sandboxCreationAvailable || !setupUI["box-name"].value.trim();
     setupUI.close.disabled = setupBusy;
   }
@@ -500,6 +506,10 @@ async function loadRegionalForm() {
         "Could not read the Sandboxie configuration."),
       sandbox_write_failed: local("Sandboxie не приняла изменение. Проверьте права на изменение конфигурации.",
         "Sandboxie rejected the update. Check configuration edit permissions."),
+      sandbox_wfp_unavailable: local("Драйвер Sandboxie не подтвердил WFP или служба фильтрации Windows не запущена.",
+        "The Sandboxie driver did not report WFP, or the Windows filtering service is unavailable."),
+      sandbox_offline_unverified: local("Настройки блокировки сети в песочнице не подтверждены. Проверьте конфигурацию Sandboxie.",
+        "The sandbox network block settings were not verified. Check Sandboxie configuration."),
       sandbox_creation_unverified: local("Создание не подтверждено. Проверьте список в Sandboxie Plus перед повторной попыткой.",
         "Creation is unconfirmed. Check Sandboxie Plus before retrying."),
       happ_proxy_save_failed: local("Не удалось записать настройки Karnize.", "Could not write Karnize settings."),
@@ -512,6 +522,8 @@ async function loadRegionalForm() {
     setupBusy = true;
     setupLoaded = false;
     sandboxCreationAvailable = false;
+    sandboxWFPAvailable = false;
+    setupUI.offline.checked = false;
     setupUI["box-name"].value = "";
     previousProxy = "";
     verifiedProxy = null;
@@ -526,6 +538,7 @@ async function loadRegionalForm() {
       if (!setup.open || !form.isConnected) return;
       const status = result.setup;
       sandboxCreationAvailable = Boolean(status.sandboxieCanCreate);
+      sandboxWFPAvailable = Boolean(status.sandboxieWFP);
       const service = {
         running: local("работает", "running"), stopped: local("остановлена", "stopped"),
         missing: local("отсутствует", "missing"), transitioning: local("меняет состояние", "transitioning"),
@@ -533,6 +546,7 @@ async function loadRegionalForm() {
       for (const [label, value] of [
         ["Sandboxie Start.exe", status.sandboxieFound],
         [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || local("нет данных", "unknown")],
+        ["Sandboxie WFP", sandboxWFPAvailable],
         ["Node.js", status.nodeAvailable],
         [local("Файлы браузерного модуля", "Browser module files"), status.browserFiles],
       ]) {
@@ -560,11 +574,12 @@ async function loadRegionalForm() {
   setupUI.create.addEventListener("click", async () => {
     if (setupUI.create.disabled) return;
     const box = setupUI["box-name"].value.trim();
+    const offline = setupUI.offline.checked;
     setupBusy = true;
     updateSetupControls();
     setupUI.message.textContent = local("Создаём песочницу…", "Creating sandbox…");
     try {
-      const result = await setupRequest("setup_create_sandbox", {box});
+      const result = await setupRequest("setup_create_sandbox", offline ? {box, offline:true} : {box});
       if (!setup.open || !form.isConnected) return;
       if (![...setupUI.box.options].some(option => option.value === result.box)) {
         setupUI.box.add(new Option(result.box));
@@ -923,13 +938,18 @@ async function loadRegionalForm() {
     const action = event.submitter?.value;
     if (!action || pending) return;
     const payload = { action };
-    if (action === "native") {
-      if (!native.elements.windows_network.checked) {
+    if (action === "native" || action === "native_offline") {
+      if (action === "native" && !native.elements.windows_network.checked) {
         output.textContent = local("Запуск остановлен. Защищённый маршрут для EXE недоступен.",
           "Launch blocked. A protected EXE route is unavailable.");
         return;
       }
-      payload.use_windows_network = true;
+      if (action === "native_offline") {
+        payload.action = "native";
+        payload.offline = true;
+      } else {
+        payload.use_windows_network = true;
+      }
       native.elements.windows_network.checked = false;
       payload.target = native.elements.exe.value;
       payload.box = native.elements.box.value;
@@ -975,7 +995,9 @@ async function loadRegionalForm() {
         output.textContent = local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified.");
       }
     } catch (error) {
-      output.textContent = error.message;
+      output.textContent = action === "native_offline"
+        ? (["sandbox_wfp_unavailable", "sandbox_offline_unverified"].includes(error.message) ? setupError(error) : error.message)
+        : error.message;
     } finally {
       unlock();
     }

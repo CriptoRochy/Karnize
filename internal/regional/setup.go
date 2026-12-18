@@ -7,6 +7,7 @@ import (
 )
 
 type SetupStatus struct {
+	SandboxieWFP       bool     `json:"sandboxieWFP"`
 	SandboxieCanCreate bool     `json:"sandboxieCanCreate"`
 	SandboxieFound     bool     `json:"sandboxieFound"`
 	SandboxieService   string   `json:"sandboxieService"`

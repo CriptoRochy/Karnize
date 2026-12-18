@@ -62,3 +62,42 @@ func TestSandboxCreationRejectsSystemNames(t *testing.T) {
 		t.Fatal("rejected valid sandbox name")
 	}
 }
+
+func TestOfflineSandboxStaysDisabledUntilSettingsAreVerified(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		config := map[string]string{}
+		var enabled bool
+		err := provisionSandbox(context.Background(), "Karnize_NL", true, func(_ context.Context, args ...string) ([]byte, error) {
+			switch {
+			case slices.Equal(args, []string{"query", "*"}):
+				return []byte("GlobalSettings\n"), nil
+			case slices.Equal(args, []string{"query", "Karnize_NL"}):
+				return nil, nil
+			case slices.Equal(args, []string{"query", "/boxes", "*"}):
+				if enabled {
+					return []byte("Karnize_NL\n"), nil
+				}
+				return nil, nil
+			case args[0] == "query" && args[1] == "Karnize_NL":
+				return []byte(config[args[2]]), nil
+			case args[0] == "append":
+				if !(broken && args[2] == "AllowNetworkAccess") {
+					config[args[2]] = args[3]
+				}
+				return nil, nil
+			case slices.Equal(args, []string{"set", "Karnize_NL", "Enabled", "y"}):
+				enabled = true
+				return nil, nil
+			}
+			t.Fatalf("unexpected command: %v", args)
+			return nil, nil
+		}, nil)
+		if broken {
+			if !errors.Is(err, ErrSandboxOffline) || enabled || config["Enabled"] != "n" {
+				t.Fatalf("incomplete sandbox was enabled: config=%v enabled=%t err=%v", config, enabled, err)
+			}
+		} else if err != nil || !enabled {
+			t.Fatalf("sandbox was not enabled after verification: %v", err)
+		}
+	}
+}

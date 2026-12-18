@@ -8,12 +8,14 @@ import (
 )
 
 var (
-	ErrSandboxName   = errors.New("invalid_sandbox_name")
-	ErrSandboxExists = errors.New("sandbox_name_exists")
-	ErrSandboxTool   = errors.New("sandbox_creation_unavailable")
-	ErrSandboxQuery  = errors.New("sandbox_config_unavailable")
-	ErrSandboxWrite  = errors.New("sandbox_write_failed")
-	ErrSandboxVerify = errors.New("sandbox_creation_unverified")
+	ErrSandboxName    = errors.New("invalid_sandbox_name")
+	ErrSandboxExists  = errors.New("sandbox_name_exists")
+	ErrSandboxTool    = errors.New("sandbox_creation_unavailable")
+	ErrSandboxQuery   = errors.New("sandbox_config_unavailable")
+	ErrSandboxWrite   = errors.New("sandbox_write_failed")
+	ErrSandboxVerify  = errors.New("sandbox_creation_unverified")
+	ErrSandboxWFP     = errors.New("sandbox_wfp_unavailable")
+	ErrSandboxOffline = errors.New("sandbox_offline_unverified")
 )
 
 func validNewSandboxName(name string) bool {
@@ -45,7 +47,28 @@ func hasSandboxName(names []byte, name string) bool {
 	return false
 }
 
+var sandboxOfflineSettings = [...]struct{ key, value string }{
+	{"AllowNetworkAccess", "n"},
+	{"BlockNetworkFiles", "y"},
+	{"NoSecurityIsolation", "n"},
+	{"PromptForInternetAccess", "n"},
+}
+
+func verifySandboxOffline(ctx context.Context, name string, run sandboxCommand) error {
+	for _, setting := range sandboxOfflineSettings {
+		output, err := run(ctx, "query", name, setting.key)
+		if err != nil || !strings.EqualFold(strings.TrimSpace(string(output)), setting.value) {
+			return ErrSandboxOffline
+		}
+	}
+	return nil
+}
+
 func createSandboxSection(ctx context.Context, name string, run sandboxCommand) error {
+	return provisionSandbox(ctx, name, false, run, nil)
+}
+
+func provisionSandbox(ctx context.Context, name string, offline bool, run sandboxCommand, verifyEffective func() error) error {
 	if !validNewSandboxName(name) {
 		return ErrSandboxName
 	}
@@ -68,14 +91,40 @@ func createSandboxSection(ctx context.Context, name string, run sandboxCommand) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Append rather than replacing an existing Enabled value if Sandboxie
-	// configuration changes outside Karnize between the query and update.
-	if _, err := run(ctx, "append", name, "Enabled", "y"); err != nil {
+	if offline {
+		// Keep the new section disabled until all restrictions can be read back.
+		if _, err := run(ctx, "append", name, "Enabled", "n"); err != nil {
+			return ErrSandboxWrite
+		}
+		enabled, err := run(ctx, "query", name, "Enabled")
+		if err != nil || !strings.EqualFold(strings.TrimSpace(string(enabled)), "n") {
+			return ErrSandboxOffline
+		}
+		for _, setting := range sandboxOfflineSettings {
+			if _, err := run(ctx, "append", name, setting.key, setting.value); err != nil {
+				return ErrSandboxWrite
+			}
+		}
+		if err := verifySandboxOffline(ctx, name, run); err != nil {
+			return err
+		}
+		if verifyEffective != nil {
+			if err := verifyEffective(); err != nil {
+				return err
+			}
+		}
+		if _, err := run(ctx, "set", name, "Enabled", "y"); err != nil {
+			return ErrSandboxWrite
+		}
+	} else if _, err := run(ctx, "append", name, "Enabled", "y"); err != nil {
 		return ErrSandboxWrite
 	}
 	for i := 0; i < 4; i++ {
 		boxes, err := run(ctx, "query", "/boxes", "*")
 		if err == nil && hasSandboxName(boxes, name) {
+			if offline {
+				return verifySandboxOffline(ctx, name, run)
+			}
 			return nil
 		}
 		if i == 3 {

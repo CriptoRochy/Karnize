@@ -68,6 +68,7 @@ func sandboxieSetup() SetupStatus {
 		return status
 	}
 	status.SandboxieFound = true
+	status.SandboxieWFP = sandboxieWFPReady(starter)
 	status.SandboxieCanCreate = status.SandboxieService == "running" && sandboxieIni(starter) != ""
 	boxes, err := listSandboxes(starter)
 	if err != nil {
@@ -78,13 +79,15 @@ func sandboxieSetup() SetupStatus {
 	return status
 }
 
-func sandboxieServiceState() string {
+func sandboxieServiceState() string { return windowsServiceState(sandboxieService) }
+
+func windowsServiceState(serviceName string) string {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return "unknown"
 	}
 	defer windows.CloseServiceHandle(manager)
-	name, _ := windows.UTF16PtrFromString(sandboxieService)
+	name, _ := windows.UTF16PtrFromString(serviceName)
 	service, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_STATUS)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return "missing"

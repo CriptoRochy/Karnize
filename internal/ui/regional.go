@@ -43,6 +43,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		ID                string           `json:"id"`
 		Name              string           `json:"name"`
 		ExpectedExit      string           `json:"expected_exit"`
+		Offline           bool             `json:"offline"`
 		UseWindowsNetwork bool             `json:"use_windows_network"`
 		Box               string           `json:"box"`
 		Profile           regional.Profile `json:"profile"`
@@ -61,7 +62,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	case "setup_create_sandbox":
 		name := strings.TrimSpace(action.Box)
-		if err := regional.CreateSandbox(r.Context(), name); err != nil {
+		if err := regional.CreateSandbox(r.Context(), name, action.Offline); err != nil {
 			status := http.StatusUnprocessableEntity
 			if errors.Is(err, regional.ErrSandboxExists) {
 				status = http.StatusConflict
@@ -184,12 +185,20 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			return
 		}
 	case "native":
-		if !action.UseWindowsNetwork {
+		if !action.UseWindowsNetwork && !action.Offline {
 			respondError(http.StatusPreconditionFailed, "Protected EXE launch is unavailable: the available network policy cannot isolate this Sandboxie session")
 			return
 		}
 		var result regional.NativeResult
-		result, err = regional.ConfirmedNativeLaunch(r.Context(), target, strings.TrimSpace(action.Box))
+		if action.UseWindowsNetwork && action.Offline {
+			respondError(http.StatusBadRequest, "Choose one network mode")
+			return
+		}
+		if action.Offline {
+			result, err = regional.ConfirmedOfflineLaunch(r.Context(), target, strings.TrimSpace(action.Box))
+		} else {
+			result, err = regional.ConfirmedNativeLaunch(r.Context(), target, strings.TrimSpace(action.Box))
+		}
 		if err == nil {
 			s.launches.Record(result)
 			writeJSON(w, map[string]any{"native": result})

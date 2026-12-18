@@ -75,6 +75,9 @@ test('regional form keeps edits and routes keyboard actions during state polling
     await exe.press('Enter');
     await page.getByText('Sandboxie приняла запрос на запуск.', {exact:false}).waitFor();
     assert.deepEqual(posts.at(-1), { action: 'native', target: 'C:\\Apps\\Demo.exe', box: 'Karnize', use_windows_network: true });
+    await page.locator('[value=native_offline]').click();
+    await page.getByText('Sandboxie приняла запрос на запуск.', {exact:false}).waitFor();
+    assert.deepEqual(posts.at(-1), { action: 'native', target: 'C:\\Apps\\Demo.exe', box: 'Karnize', offline: true });
   } finally {
     await browser.close();
   }
@@ -161,13 +164,14 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         }
         if (body.action === 'setup_status') {
           return route.fulfill({ json: { proxy: 'socks5://127.0.0.1:10808', setup: {
-            sandboxieFound: true, sandboxieService: 'running', sandboxieCanCreate: true, sandboxieBoxes: ['OtherBox'],
+            sandboxieFound: true, sandboxieService: 'running', sandboxieCanCreate: true, sandboxieWFP: true, sandboxieBoxes: ['OtherBox'],
             nodeAvailable: true, browserFiles: true,
           } } });
         }
         if (body.action === 'setup_create_sandbox') {
           if (body.box === 'OtherBox') return route.fulfill({ status: 409, json: { error: 'sandbox_name_exists' } });
           assert.equal(body.box, 'Karnize_NL');
+          assert.equal(body.offline, true);
           return route.fulfill({ json: { box: body.box } });
         }
         if (['setup_probe', 'setup_apply'].includes(body.action)) {
@@ -258,6 +262,7 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('[data-setup-create]').click();
     await page.getByText('A sandbox or configuration section with this name already exists.', { exact: true }).waitFor();
     await locate('[data-setup-box-name]').fill('Karnize_NL');
+    await locate('[data-setup-offline]').check();
     await locate('[data-setup-create]').click();
     await page.getByText('Sandbox created · Karnize_NL', { exact: true }).waitFor();
     await locate('[data-setup-select]').click();
