@@ -180,9 +180,19 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			writeJSON(w, map[string]any{"applications": apps})
 			return
 		}
-	case "application_add", "application_remove":
+	case "application_add", "application_update", "application_remove":
 		var apps []regional.Application
-		apps, err = regional.UpdateApplications(app.Dir(), action.ID, action.Name, target, strings.TrimSpace(action.Box), action.Action == "application_remove")
+		id := action.ID
+		if action.Action == "application_add" {
+			id = ""
+		} else if id == "" {
+			respondError(http.StatusBadRequest, "saved application was not found")
+			return
+		}
+		apps, err = regional.UpdateApplications(app.Dir(), regional.Application{
+			ID: id, Name: action.Name, Path: target, Box: strings.TrimSpace(action.Box),
+			ExpectedExit: action.ExpectedExit, BlockedIPs: action.BlockedIPs,
+		}, action.Action == "application_remove")
 		if err == nil {
 			writeJSON(w, map[string]any{"applications": apps})
 			return

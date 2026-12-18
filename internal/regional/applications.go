@@ -10,10 +10,12 @@ import (
 )
 
 type Application struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
-	Box  string `json:"box"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	Box          string `json:"box"`
+	ExpectedExit string `json:"expectedExit,omitempty"`
+	BlockedIPs   string `json:"blockedIPs,omitempty"`
 }
 
 var applicationsMu sync.Mutex
@@ -39,42 +41,67 @@ func ReadApplications(dir string) ([]Application, error) {
 	return readApplications(dir)
 }
 
-func UpdateApplications(dir, id, name, path, box string, remove bool) ([]Application, error) {
+func UpdateApplications(dir string, entry Application, remove bool) ([]Application, error) {
 	applicationsMu.Lock()
 	defer applicationsMu.Unlock()
 	apps, err := readApplications(dir)
 	if err != nil {
 		return nil, err
 	}
-	if remove {
-		for i, entry := range apps {
-			if entry.ID == id {
-				apps = append(apps[:i], apps[i+1:]...)
-				break
-			}
+	index := -1
+	for i, saved := range apps {
+		if saved.ID == entry.ID {
+			index = i
+			break
 		}
+	}
+	if entry.ID != "" && index < 0 {
+		return nil, errors.New("saved application was not found")
+	}
+	if remove {
+		if index < 0 {
+			return nil, errors.New("saved application was not found")
+		}
+		apps = append(apps[:index], apps[index+1:]...)
 	} else {
-		args, err := NativeArgs(path, box)
+		args, err := NativeArgs(entry.Path, entry.Box)
 		if err != nil {
 			return nil, err
 		}
-		path = args[1]
-		name = strings.TrimSpace(name)
-		if name == "" {
-			name = path[strings.LastIndex(path, "\\")+1:]
+		entry.Path = args[1]
+		entry.Name = strings.TrimSpace(entry.Name)
+		if entry.Name == "" {
+			entry.Name = entry.Path[strings.LastIndex(entry.Path, "\\")+1:]
 		}
-		if err := ValidateProfileName(name); err != nil {
+		if err := ValidateProfileName(entry.Name); err != nil {
 			return nil, err
 		}
-		if len(apps) >= 100 {
+		entry.ExpectedExit = strings.TrimSpace(entry.ExpectedExit)
+		if entry.ExpectedExit != "" {
+			ip, err := parseExpectedExit(entry.ExpectedExit)
+			if err != nil {
+				return nil, err
+			}
+			entry.ExpectedExit = ip.String()
+		}
+		entry.BlockedIPs = strings.TrimSpace(entry.BlockedIPs)
+		if _, err := parseBlockedDestinations(entry.BlockedIPs); err != nil {
+			return nil, err
+		}
+		if index < 0 && len(apps) >= 100 {
 			return nil, errors.New("the application list is full")
 		}
-		for _, entry := range apps {
-			if strings.EqualFold(entry.Path, path) && strings.EqualFold(entry.Box, box) {
+		for i, saved := range apps {
+			if i != index && strings.EqualFold(saved.Path, entry.Path) && strings.EqualFold(saved.Box, entry.Box) {
 				return nil, errors.New("the application is already saved for this sandbox")
 			}
 		}
-		apps = append(apps, Application{ID: newUUID(), Name: name, Path: path, Box: box})
+		if index < 0 {
+			entry.ID = newUUID()
+			apps = append(apps, entry)
+		} else {
+			apps[index] = entry
+		}
 	}
 	data, err := json.Marshal(apps)
 	if err != nil {

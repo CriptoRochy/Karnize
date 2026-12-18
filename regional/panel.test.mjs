@@ -148,6 +148,10 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     let release;
     let delaySave = false;
     let happSessions = [];
+    const applications = [
+      { id: 'demo', name: 'Demo', path: 'C:\\Apps\\Demo.exe', box: 'DemoBox', expectedExit: '8.8.8.8', blockedIPs: '1.1.1.0/24' },
+      { id: 'other', name: 'Other', path: 'C:\\Apps\\Other.exe', box: 'OtherBox' },
+    ];
     const registry = () => ({ profile, profiles: { active: 'A', revision: String(revision),
       items: [{ id: 'A', name: 'Default', settings: profile }] } });
     await page.route('http://localhost:3111/**', async route => {
@@ -158,7 +162,14 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
       if (path === '/api/region') {
         if (route.request().method() === 'GET') return route.fulfill({ json: registry() });
         const body = route.request().postDataJSON();
-        if (body.action === 'applications') return route.fulfill({ json: { applications: [] } });
+        if (body.action === 'applications') return route.fulfill({ json: { applications } });
+        if (body.action === 'application_update') {
+          assert.equal(body.id, 'other');
+          assert.equal(body.expected_exit, '9.9.9.9');
+          assert.equal(body.blocked_ips, '');
+          applications[1].expectedExit = body.expected_exit;
+          return route.fulfill({ json: { applications } });
+        }
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
         if (body.action === 'native_happ') {
           assert.equal(body.target, 'C:\\Apps\\Demo.exe');
@@ -232,6 +243,23 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     const locate = selector => page.locator(selector);
     await locate('[name=locale]:enabled').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+
+    await locate('#regional-applications').selectOption('demo');
+    assert.equal(await locate('[name=native_blocked_ips]').inputValue(), '1.1.1.0/24');
+    await locate('#regional-applications').selectOption('other');
+    assert.equal(await locate('[name=native_expected_exit]').inputValue(), '');
+    assert.equal(await locate('[name=native_blocked_ips]').inputValue(), '');
+    await locate('.regional-happ-native summary').click();
+    await locate('[name=native_expected_exit]').fill('9.9.9.9');
+    const savedAppResponse = page.waitForResponse(response => response.request().postDataJSON()?.action === 'application_update');
+    await locate('#regional-add-app').click();
+    assert.equal((await savedAppResponse).ok(), true);
+    await locate('#regional-applications').selectOption('demo');
+    assert.equal(await locate('[name=native_expected_exit]').inputValue(), '8.8.8.8');
+    await locate('#regional-applications').selectOption('other');
+    assert.equal(await locate('[name=native_expected_exit]').inputValue(), '9.9.9.9');
+    await locate('#regional-applications').selectOption('');
+    await locate('.regional-happ-native summary').click();
 
     await locate('[name=locale]').fill('fr-CA');
     profile = { ...profile, timezone: 'America/Toronto' };

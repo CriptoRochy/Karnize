@@ -317,6 +317,7 @@ async function loadRegionalForm() {
       form.querySelector("#regional-city").value = "";
       resetMap();
       form.querySelector("#regional-applications").value = "";
+      updateApplicationButton();
       native.elements.windows_network.checked = false;
       native.elements.exe.value = "";
       native.elements.box.value = native.elements.box.defaultValue;
@@ -807,15 +808,14 @@ async function loadRegionalForm() {
   }
 
   const appPicker = form.querySelector("#regional-applications");
+  const saveApp = form.querySelector("#regional-add-app");
   let savedApplications = [];
   let detectedApplications = [];
   const detectedPicker = form.querySelector("#regional-discovered");
   detectedPicker.addEventListener("change", () => {
     const entry = detectedApplications.find(app => app.path === detectedPicker.value);
     if (!entry) return;
-    appPicker.value = "";
-    native.elements.exe.value = entry.path;
-    native.elements.windows_network.checked = false;
+    chooseApplicationPath(entry.path);
   });
   form.querySelector("#regional-discover").addEventListener("click", async () => {
     if (pending) return;
@@ -841,12 +841,34 @@ async function loadRegionalForm() {
       appPicker.add(new Option(`${app.name} · ${app.box}`, app.id));
     }
     appPicker.value = selected;
+    updateApplicationButton();
+  }
+
+  function updateApplicationButton() {
+    saveApp.textContent = appPicker.value
+      ? local("Сохранить приложение", "Save application")
+      : local("Добавить в список", "Add to list");
+  }
+
+  function chooseApplicationPath(path) {
+    if (appPicker.value) {
+      appPicker.value = "";
+      appPicker.dispatchEvent(new Event("change"));
+    } else if (native.elements.exe.value && native.elements.exe.value !== path) {
+      native.elements.native_expected_exit.value = "";
+      native.elements.native_blocked_ips.value = "";
+    }
+    native.elements.exe.value = path;
+    native.elements.windows_network.checked = false;
   }
 
   appPicker.addEventListener("change", () => {
     const app = savedApplications.find(entry => entry.id === appPicker.value);
     native.elements.exe.value = app?.path ?? "";
     native.elements.box.value = app?.box ?? native.elements.box.defaultValue;
+    native.elements.native_expected_exit.value = app?.expectedExit ?? "";
+    native.elements.native_blocked_ips.value = app?.blockedIPs ?? "";
+    updateApplicationButton();
     form.querySelector("#regional-process-snapshot").hidden = true;
     native.elements.windows_network.checked = false;
   });
@@ -857,21 +879,24 @@ async function loadRegionalForm() {
     if (action === "application_remove" && !id) return;
     const target = native.elements.exe.value.trim();
     const box = native.elements.box.value.trim();
-    const name = detectedApplications.find(app => app.path === target)?.name;
+    const name = savedApplications.find(app => app.id === id && app.path === target)?.name
+      ?? detectedApplications.find(app => app.path === target)?.name;
+    const expected_exit = native.elements.native_expected_exit.value.trim();
+    const blocked_ips = native.elements.native_blocked_ips.value.trim();
     const unlock = lockControls();
     try {
-      const result = await profileAction({action, id, target, box, name});
+      const result = await profileAction({action, id, target, box, name, expected_exit, blocked_ips});
       if (!form.isConnected) return;
       if (!Array.isArray(result.applications)) return;
       renderApplications(result.applications,
-        action === "application_add" ? result.applications.at(-1)?.id : "");
-      if (action === "application_remove") appPicker.dispatchEvent(new Event("change"));
+        action === "application_add" ? result.applications.at(-1)?.id : action === "application_update" ? id : "");
+      if (action !== "applications") appPicker.dispatchEvent(new Event("change"));
     } catch (error) {
       output.textContent = error.message;
     } finally { unlock(); }
   }
 
-  form.querySelector("#regional-add-app").addEventListener("click", () => updateApplications("application_add"));
+  saveApp.addEventListener("click", () => updateApplications(appPicker.value ? "application_update" : "application_add"));
   form.querySelector("#regional-remove-app").addEventListener("click", () => updateApplications("application_remove"));
 
   const processSnapshot = form.querySelector("#regional-process-snapshot");
@@ -920,9 +945,7 @@ async function loadRegionalForm() {
     if (!row || row.dataset.busy === "true") return;
     const box = row.dataset.box;
     if (button.hasAttribute("data-session-processes")) {
-      native.elements.box.value = box;
-      native.elements.windows_network.checked = false;
-      form.querySelector("#regional-sandbox-processes").click();
+      await inspectSandbox(box);
       return;
     }
     const restart = button.hasAttribute("data-session-restart");
@@ -967,9 +990,9 @@ async function loadRegionalForm() {
   const processSummary = processSnapshot.querySelector("[data-process-summary]");
   const processList = processSnapshot.querySelector("[data-process-list]");
   native.elements.box.addEventListener("input", () => { processSnapshot.hidden = true; });
-  form.querySelector("#regional-sandbox-processes").addEventListener("click", async () => {
+  form.querySelector("#regional-sandbox-processes").addEventListener("click", () => inspectSandbox(native.elements.box.value.trim()));
+  async function inspectSandbox(box) {
     if (pending) return;
-    const box = native.elements.box.value.trim();
     const unlock = lockControls();
     processSnapshot.hidden = false;
     processList.replaceChildren();
@@ -999,7 +1022,7 @@ async function loadRegionalForm() {
     } catch (error) {
       processSummary.textContent = error.message;
     } finally { unlock(); }
-  });
+  }
 
   async function nativeControl(action) {
     if (pending) return;
@@ -1007,7 +1030,7 @@ async function loadRegionalForm() {
     try {
       const result = await profileAction({action});
       if (!form.isConnected) return;
-      if (action === "pick_exe" && result.path) native.elements.exe.value = result.path;
+      if (action === "pick_exe" && result.path && result.path !== native.elements.exe.value) chooseApplicationPath(result.path);
       if (action === "sandbox_list") {
         form.querySelector("#regional-boxes").replaceChildren(...result.boxes.map(box => new Option(box)));
         if (!result.boxes.some(box => box.toLowerCase() === native.elements.box.value.trim().toLowerCase())) {
@@ -1242,7 +1265,7 @@ async function loadRegionalForm() {
             ? `${local("Страница без содержимого", "Page did not return content")}. ${observed}` : observed;
       } else if (result.happSandbox) {
         const created = result.native.box;
-        native.elements.box.value = created;
+        if (!appPicker.value) native.elements.box.value = created;
         form.querySelector("#regional-process-snapshot").hidden = true;
         const details = result.native.status === "confirmed" ? ` · PID ${result.native.pid}` :
           ` · ${local("процесс пока не подтверждён", "process not yet confirmed")}`;
