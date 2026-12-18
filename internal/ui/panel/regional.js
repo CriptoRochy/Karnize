@@ -170,6 +170,11 @@ function regional() {
         <label>${local("Запрещённые IP назначения", "Blocked destination IPs")} <input name="native_blocked_ips" maxlength="4096" placeholder="IPv4, IPv6, CIDR"></label>
         <button type="submit" name="action" value="native_happ" formnovalidate>${local("Создать песочницу и запустить", "Create sandbox and launch")}</button>
       </details>
+      <section id="regional-happ-sessions" class="regional-happ-sessions" hidden aria-labelledby="regional-happ-sessions-title">
+        <h2 id="regional-happ-sessions-title">${local("Активные сеансы Happ", "Active Happ sessions")}</h2>
+        <ul data-happ-session-list></ul>
+        <p data-happ-session-message role="status"></p>
+      </section>
       <div id="regional-process-snapshot" class="regional-process-snapshot" hidden>
         <p data-process-summary role="status"></p>
         <ul data-process-list></ul>
@@ -184,7 +189,53 @@ function regional() {
   </section>`;
 }
 
+function regionalHappStatus(state) {
+  const local = (ru, en) => S.lang === "en" ? en : ru;
+  return {
+    allowed: local("Доступ открыт · IP подтверждён", "Network available · exit IP verified"),
+    blocked: local("Заблокировано · подключение не подтверждено", "Blocked · connection unverified"),
+    paused: local("Сеть отключена вручную", "Network manually paused"),
+    closed: local("Сеанс завершён", "Session ended"),
+  }[state] || local("Статус неизвестен", "Status unknown");
+}
+
+function updateRegionalHappSessions() {
+  const section = document.getElementById("regional-happ-sessions");
+  if (!section) return;
+  const local = (ru, en) => S.lang === "en" ? en : ru;
+  const list = section.querySelector("[data-happ-session-list]");
+  const sessions = S.regionalHappSessions || [];
+  const existing = new Map([...list.children].map(row => [row.dataset.box, row]));
+  for (const session of sessions) {
+    let row = existing.get(session.box);
+    if (!row) {
+      row = document.createElement("li");
+      row.dataset.box = session.box;
+      row.innerHTML = '<div><strong data-session-app></strong><div class="meta" data-session-meta></div>' +
+        '<div data-session-status></div></div><div class="regional-actions">' +
+        '<button type="button" data-session-network></button><button type="button" data-session-processes></button></div>';
+      list.append(row);
+    }
+    existing.delete(session.box);
+    row.querySelector("[data-session-app]").textContent = session.app;
+    const meta = [session.box, session.pid ? `PID ${session.pid}` : "", session.expectedIp,
+      session.checkedAt ? new Date(session.checkedAt).toLocaleTimeString() : ""];
+    row.querySelector("[data-session-meta]").textContent = meta.filter(Boolean).join(" · ");
+    row.querySelector("[data-session-status]").textContent = regionalHappStatus(session.status);
+    const network = row.querySelector("[data-session-network]");
+    network.dataset.sessionNetwork = session.status === "paused" ? "resume" : "pause";
+    network.textContent = network.dataset.sessionNetwork === "resume"
+      ? local("Проверить и вернуть сеть", "Verify and restore network")
+      : local("Отключить сеть", "Pause network");
+    network.disabled = row.dataset.busy === "true";
+    row.querySelector("[data-session-processes]").textContent = local("Процессы", "Processes");
+  }
+  for (const row of existing.values()) row.remove();
+  section.hidden = !sessions.length;
+}
+
 function updateRegionalNetwork() {
+  updateRegionalHappSessions();
   const panel = document.getElementById("regional-network");
   if (panel && S.settings) {
     const checkedAt = S.happ?.checkedAt ? new Date(S.happ.checkedAt).toLocaleTimeString() : "";
@@ -750,6 +801,36 @@ async function loadRegionalForm() {
   form.querySelector("#regional-remove-app").addEventListener("click", () => updateApplications("application_remove"));
 
   const processSnapshot = form.querySelector("#regional-process-snapshot");
+  const happSessions = form.querySelector("#regional-happ-sessions");
+  const sessionMessage = happSessions.querySelector("[data-happ-session-message]");
+  happSessions.addEventListener("click", async event => {
+    const button = event.target.closest("[data-session-network], [data-session-processes]");
+    if (!button || pending) return;
+    const row = button.closest("[data-box]");
+    if (!row || row.dataset.busy === "true") return;
+    const box = row.dataset.box;
+    if (button.hasAttribute("data-session-processes")) {
+      native.elements.box.value = box;
+      native.elements.windows_network.checked = false;
+      form.querySelector("#regional-sandbox-processes").click();
+      return;
+    }
+    const action = button.dataset.sessionNetwork === "resume" ? "native_happ_resume" : "native_happ_pause";
+    row.dataset.busy = "true";
+    button.disabled = true;
+    try {
+      const result = await profileAction({action, box});
+      if (!form.isConnected) return;
+      sessionMessage.textContent = regionalHappStatus(result.network);
+      await refresh(true);
+    } catch (error) {
+      sessionMessage.textContent = error.message === "native_happ_session_missing"
+        ? local("Сеанс уже завершён.", "The session has ended.") : error.message;
+    } finally {
+      delete row.dataset.busy;
+      button.disabled = false;
+    }
+  });
   const processSummary = processSnapshot.querySelector("[data-process-summary]");
   const processList = processSnapshot.querySelector("[data-process-list]");
   native.elements.box.addEventListener("input", () => { processSnapshot.hidden = true; });
@@ -765,10 +846,7 @@ async function loadRegionalForm() {
       if (!form.isConnected) return;
       const checkedAt = new Date(snapshot.checkedAt).toLocaleTimeString();
       const count = snapshot.processes.length;
-      const network = snapshot.network === "allowed"
-        ? local("Happ · IP подтверждён", "Happ · exit IP verified")
-        : snapshot.network === "blocked"
-          ? local("Happ · прокси заблокирован", "Happ · proxy blocked") : "";
+      const network = snapshot.network ? `Happ · ${regionalHappStatus(snapshot.network)}` : "";
       processSummary.textContent = count
         ? `${snapshot.box} · ${local("Процессов на момент проверки", "Processes at check time")} ${count} · ${checkedAt}`
         : `${snapshot.box} · ${local("Запущенных процессов нет", "No running processes")} · ${checkedAt}`;

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -114,14 +115,14 @@ func (h *HappSandboxes) Launch(lifetime, request context.Context, target, proxy,
 		return NativeResult{}, err
 	}
 	handedOff = true
-	h.setGate(box, gate)
+	h.setGate(HappSession{Box: box, App: filepath.Base(target), PID: result.PID, ExpectedIP: expected.String()}, gate)
 	go h.watchHappSandbox(gate, starter, box, policy, run)
 	return result, nil
 }
 
 func (h *HappSandboxes) watchHappSandbox(gate *webGate, starter, box string, policy []sandboxSetting, run sandboxCommand) {
 	defer h.active.Add(-1)
-	defer h.setGate(box, nil)
+	defer h.setGate(HappSession{Box: box}, nil)
 	defer disableHappSandbox(starter, box, policy, run)
 	defer gate.close()
 	timer := time.NewTicker(5 * time.Second)

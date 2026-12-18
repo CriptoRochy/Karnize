@@ -43,6 +43,7 @@ $manual = [ordered]@{
     HappOutage = 'Disconnect Happ, verify no direct connection at the controlled endpoint, and test recovery.'
     NativeRoute = 'Launch a test EXE through Happ in its dedicated sandbox. Compare egress with an unsandboxed control. Test a denied IPv4 and IPv6, direct TCP, UDP, and DNS. Confirm the control keeps its route.'
     NativeHappOutage = 'Disconnect Happ during a sustained transfer. Check that the existing socket closes and new requests fail without terminating the EXE. Restore Happ and confirm that the next request uses the allowed exit IP.'
+    NativeHappControls = 'Start two Happ sandboxes. Pause one during an active transfer. Verify that only its connections close, its EXE remains open, and network stays paused through successful probe intervals. Change the exit IP, request restoration and verify it remains blocked. Restore the allowed IP and retry.'
     NativeHappLifecycle = 'Close all processes in one Happ sandbox. Check that its relay stops and its configuration is disabled while user files and a second active sandbox are preserved.'
 }
 foreach ($entry in $manual.GetEnumerator()) {

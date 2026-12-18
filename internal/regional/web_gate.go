@@ -29,9 +29,13 @@ type webGate struct {
 	probe    webProbe
 	connect  proxyConnection
 
-	mu      sync.Mutex
-	allowed bool
-	clients map[net.Conn]*gateClient
+	probeMu   sync.Mutex
+	mu        sync.Mutex
+	allowed   bool
+	paused    bool
+	epoch     uint64
+	checkedAt time.Time
+	clients   map[net.Conn]*gateClient
 }
 
 type gateClient struct {
@@ -85,20 +89,41 @@ func (g *webGate) close() {
 }
 
 func (g *webGate) check() bool {
+	g.probeMu.Lock()
+	defer g.probeMu.Unlock()
+	g.mu.Lock()
+	if g.paused || g.ctx.Err() != nil {
+		g.mu.Unlock()
+		return false
+	}
+	epoch := g.epoch
+	g.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(g.ctx, webProbeTimeout)
 	defer cancel()
 	result, err := g.probe(ctx, g.upstream, webProbeTimeout)
 	ip, parseErr := netip.ParseAddr(result.IP)
 	allowed := err == nil && ctx.Err() == nil && result.Confirmed(2) &&
 		parseErr == nil && ip.Unmap() == g.expected
-	g.setAllowed(allowed)
-	return allowed
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.epoch != epoch {
+		return false
+	}
+	g.checkedAt = time.Now().UTC()
+	g.setAllowedLocked(allowed)
+	return g.allowed
 }
 
 func (g *webGate) setAllowed(allowed bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.allowed = allowed && g.ctx.Err() == nil
+	g.setAllowedLocked(allowed)
+}
+
+func (g *webGate) setAllowedLocked(allowed bool) {
+	g.allowed = allowed && !g.paused && g.ctx.Err() == nil
 	if g.allowed {
 		return
 	}
@@ -109,6 +134,34 @@ func (g *webGate) setAllowed(allowed bool) {
 			session.upstream.Close()
 		}
 		delete(g.clients, client)
+	}
+}
+
+// A pause blocks new connections and drops all admitted connections. An
+// in-flight IP check made before this decision cannot reopen the relay.
+func (g *webGate) setPaused(paused bool) {
+	g.mu.Lock()
+	g.epoch++
+	g.paused = paused
+	g.setAllowedLocked(false)
+	g.mu.Unlock()
+	if !paused {
+		g.check()
+	}
+}
+
+func (g *webGate) status() (string, time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case g.ctx.Err() != nil:
+		return "closed", g.checkedAt
+	case g.paused:
+		return "paused", g.checkedAt
+	case g.allowed:
+		return "allowed", g.checkedAt
+	default:
+		return "blocked", g.checkedAt
 	}
 }
 

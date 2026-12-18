@@ -172,3 +172,75 @@ func TestAuthenticatedHappRelayDisconnectAndRecovery(t *testing.T) {
 	defer recovered.Close()
 	exchange(recovered)
 }
+
+func TestManualPauseIsScopedAndStaleChecksCannotResume(t *testing.T) {
+	expected, _ := parseExpectedExit("8.8.8.8")
+	lifetime, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var waitOnProbe atomic.Bool
+	var healthy atomic.Bool
+	healthy.Store(true)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	probe := func(ctx context.Context, _ *url.URL, _ time.Duration) (netwatch.IPResult, error) {
+		if waitOnProbe.Load() {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return netwatch.IPResult{}, ctx.Err()
+			}
+		}
+		if healthy.Load() {
+			return netwatch.IPResult{IP: "8.8.8.8", Votes: 2}, nil
+		}
+		return netwatch.IPResult{IP: "9.9.9.9", Votes: 2}, nil
+	}
+	endpoint := &url.URL{Scheme: "socks5", Host: "127.0.0.1:10808"}
+	first, err := startProxyGate(lifetime, endpoint, expected, probe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := startProxyGate(lifetime, endpoint, expected, probe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessions HappSandboxes
+	sessions.setGate(HappSession{Box: "One", App: "demo.exe", ExpectedIP: expected.String()}, first)
+	sessions.setGate(HappSession{Box: "Two", App: "other.exe", ExpectedIP: expected.String()}, second)
+	waitOnProbe.Store(true)
+	finished := make(chan bool, 1)
+	go func() { finished <- first.check() }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("probe did not start")
+	}
+	state, err := sessions.SetPaused("one", true)
+	if err != nil || state != "paused" {
+		t.Fatalf("pause: %s %v", state, err)
+	}
+	waitOnProbe.Store(false)
+	close(release)
+	if <-finished || first.check() {
+		t.Fatal("a probe reopened a manually paused relay")
+	}
+	items := sessions.Sessions()
+	if len(items) != 2 || items[0].Status != "paused" || items[1].Status != "allowed" {
+		t.Fatalf("unexpected session states: %+v", items)
+	}
+
+	healthy.Store(false)
+	state, err = sessions.SetPaused("One", false)
+	if err != nil || state != "blocked" {
+		t.Fatalf("resume on the wrong IP: %s %v", state, err)
+	}
+	healthy.Store(true)
+	state, err = sessions.SetPaused("One", false)
+	if err != nil || state != "allowed" {
+		t.Fatalf("resume on verified IP: %s %v", state, err)
+	}
+	if _, err := sessions.SetPaused("UnmanagedBox", true); err == nil {
+		t.Fatal("accepted a box not managed by Karnize")
+	}
+}

@@ -311,3 +311,8 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .regional-process-snapshot li span { color: var(--muted); font-size: .9em; }
 
 .regional-happ-native label { margin-block: .6rem; }
+
+.regional-happ-sessions h2 { margin: .25rem 0 .4rem; }
+.regional-happ-sessions ul { list-style: none; padding: 0; margin: 0; }
+.regional-happ-sessions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.regional-happ-sessions [data-happ-session-message]:empty { display: none; }

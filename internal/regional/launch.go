@@ -40,12 +40,11 @@ func (b *Browser) NetworkStatus() string {
 	if gate == nil {
 		return ""
 	}
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	if gate.allowed && gate.ctx.Err() == nil {
-		return "allowed"
+	status, _ := gate.status()
+	if status == "closed" {
+		return ""
 	}
-	return "blocked"
+	return status
 }
 
 func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, expectedExit, blockedIPs string, p Profile) (LaunchResult, error) {

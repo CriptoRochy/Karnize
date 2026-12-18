@@ -147,12 +147,13 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     let profile = { locale: 'en-CA', timezone: 'America/Vancouver', location: null };
     let release;
     let delaySave = false;
+    let happSessions = [];
     const registry = () => ({ profile, profiles: { active: 'A', revision: String(revision),
       items: [{ id: 'A', name: 'Default', settings: profile }] } });
     await page.route('http://localhost:3111/**', async route => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/state') return route.fulfill({ json: { lang: 'en', goos: 'windows',
-        status: 'ok', settings: {} } });
+        status: 'ok', settings: {}, regionalHappSessions: happSessions } });
       if (path === '/api/countries') return route.fulfill({ json: [] });
       if (path === '/api/region') {
         if (route.request().method() === 'GET') return route.fulfill({ json: registry() });
@@ -164,7 +165,17 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
           assert.equal(body.expected_exit, '8.8.8.8');
           assert.equal(body.blocked_ips, '1.1.1.0/24');
           assert.equal('box' in body, false);
+          happSessions = [
+            { box: 'KarnizeH_123', app: 'Demo.exe', pid: 1234, expectedIp: '8.8.8.8', status: 'allowed' },
+            { box: 'KarnizeH_456', app: 'Other.exe', pid: 4567, expectedIp: '8.8.8.8', status: 'allowed' },
+          ];
           return route.fulfill({ json: { happSandbox: true, native: { box: 'KarnizeH_123', pid: 1234, status: 'confirmed' } } });
+        }
+        if (body.action === 'native_happ_pause' || body.action === 'native_happ_resume') {
+          assert.equal(body.box, 'KarnizeH_123');
+          const network = body.action === 'native_happ_pause' ? 'paused' : 'allowed';
+          happSessions[0].status = network;
+          return route.fulfill({ json: { network } });
         }
         if (body.action === 'sandbox_processes') {
           assert.equal(body.box, 'Karnize_NL');
@@ -292,5 +303,12 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('[value=native_happ]').click();
     await page.getByText('Dedicated Happ sandbox created · KarnizeH_123 · PID 1234', { exact: true }).waitFor();
     assert.equal(await locate('[name=box]').inputValue(), 'KarnizeH_123');
+    const first = locate('[data-box="KarnizeH_123"]');
+    const second = locate('[data-box="KarnizeH_456"]');
+    await first.getByRole('button', { name: 'Pause network' }).click();
+    await first.getByText('Network manually paused', { exact: true }).waitFor();
+    assert.equal(await second.getByText('Network available · exit IP verified', { exact: true }).isVisible(), true);
+    await first.getByRole('button', { name: 'Verify and restore network' }).click();
+    await first.getByText('Network available · exit IP verified', { exact: true }).waitFor();
   } finally { await b.close(); }
 });

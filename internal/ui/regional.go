@@ -186,6 +186,14 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			writeJSON(w, snapshot)
 			return
 		}
+	case "native_happ_pause", "native_happ_resume":
+		state, err := s.happSandboxes.SetPaused(strings.TrimSpace(action.Box), action.Action == "native_happ_pause")
+		if err != nil {
+			respondError(http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, map[string]string{"network": state})
+		return
 	case "native_happ":
 		var result regional.NativeResult
 		result, err = s.happSandboxes.Launch(ctx, r.Context(), target, s.G.HappProxy(),
