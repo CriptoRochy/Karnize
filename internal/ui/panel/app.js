@@ -302,7 +302,7 @@ function appRow(a) {
   const meta = a.enabled ? st + reason : "";
   const match = a.custom ? esc((a.match || []).join(", ")) : "";
   return `<div class="item"><div class="avatar" style="${avatarStyle(a.name)}">${esc(a.name[0])}</div>
-    <div><div class="name">${esc(a.name)}</div><div class="meta">${match} ${meta}</div></div>
+    <div class="app-identity"><div class="name">${esc(a.name)}</div><div class="meta">${match} ${meta}</div></div>
     <div class="end">${a.custom ? st : ""}${rules}${toggle}</div></div>
     ${openRule === a.id && a.enabled ? ruleEditor(a) : ""}`;
 }
@@ -313,9 +313,9 @@ function apps() {
   return `<div class="card list">${pre.map(appRow).join("")}</div>
   <h2>${t("custom")}</h2>
   <div class="card list">${cus.map(appRow).join("")}
-    <div class="item"><div class="add" style="flex:1;margin:0">
-      <input id="cName" placeholder="${t("custom_name")}" style="max-width:180px">
-      <input id="cMatch" placeholder="${t("custom_match")}">
+    <div class="item"><div class="add custom-app-form">
+      <input id="cName" aria-label="${t("custom_name")}" placeholder="${t("custom_name")}">
+      <input id="cMatch" aria-label="${t("custom_match")}" placeholder="${t("custom_match")}">
       <button class="btn" id="cAdd">${t("add_custom")}</button></div></div>
   </div>`;
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,7 +125,9 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, exp
 	ctx, cancel := context.WithCancel(lifetime)
 	endpoint := u.String()
 	if expected.IsValid() {
-		gate, err := startProxyGate(ctx, u, expected, netwatch.HappIP, connect)
+		gate, err := startProxyGate(ctx, u, expected, func(ctx context.Context, proxy *url.URL, timeout time.Duration) (netwatch.IPResult, error) {
+			return netwatch.HappIPForFamily(ctx, proxy, timeout, expected.Is6())
+		}, connect)
 		if err != nil {
 			cancel()
 			reset()
@@ -216,8 +219,9 @@ func launchNative(parent context.Context, starter, target, box string) error {
 }
 
 type NativeResult struct {
-	started time.Time
-	Box     string `json:"box"`
-	Status  string `json:"status"`
-	PID     uint32 `json:"pid,omitempty"`
+	started           time.Time
+	Box               string `json:"box"`
+	Status            string `json:"status"`
+	PID               uint32 `json:"pid,omitempty"`
+	ConfirmationIssue string `json:"confirmationIssue,omitempty"`
 }

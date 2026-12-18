@@ -3,6 +3,32 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+test('Apps form and application rows fit narrow Windows layouts in Russian and English', async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.KARNIZE_TEST_CHROMIUM, channel: process.env.KARNIZE_TEST_CHANNEL,
+  });
+  try {
+    for (const [lang, width, deviceScaleFactor] of [['ru', 360, 1.5], ['en', 360, 1.5], ['ru', 731, 1.75], ['en', 731, 1.75]]) {
+      const page = await browser.newPage({ viewport: { width, height: 480 }, deviceScaleFactor });
+      await page.route('http://localhost:3111/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/api/state') return route.fulfill({ json: { lang, goos: 'windows', status: 'ok', settings: {},
+          apps: [{ id: 'test', name: 'Application'.repeat(12), custom: true, enabled: true, running: false, match: ['long-executable-name'.repeat(10)] }],
+        } });
+        if (path === '/api/countries') return route.fulfill({ json: [] });
+        return route.fulfill({ path: fileURLToPath(new URL('../internal/ui/panel' +
+          (path === '/' ? '/index.html' : path), import.meta.url)) });
+      });
+      await page.goto('http://localhost:3111/#apps');
+      await page.locator('#cAdd').waitFor();
+      const dimensions = await page.locator('main').evaluate(main => [main.scrollWidth, main.clientWidth]);
+      assert.equal(dimensions[0], dimensions[1], `${lang}, ${width}px`);
+      assert.ok(await page.locator('#cName').getAttribute('aria-label'));
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('regional form keeps edits and routes keyboard actions during state polling', async () => {
   const executablePath = process.env.KARNIZE_TEST_CHROMIUM;
   const channel = process.env.KARNIZE_TEST_CHANNEL;
@@ -227,6 +253,10 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         if (['setup_probe', 'setup_apply'].includes(body.action)) {
           assert.equal(body.proxy, 'socks5://[::1]:10819');
           assert.equal(body.previous_proxy, 'socks5://127.0.0.1:10808');
+          if (body.action === 'setup_apply') {
+            assert.equal(body.expected_exit, '8.8.8.8');
+            assert.equal(body.discovered_proxy, true);
+          }
           return route.fulfill({ json: { proxy: body.proxy, ip: '8.8.8.8' } });
         }
         if (body.action === 'validate_export') {

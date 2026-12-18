@@ -45,6 +45,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		BlockedIPs        string           `json:"blocked_ips"`
 		ExpectedExit      string           `json:"expected_exit"`
 		Offline           bool             `json:"offline"`
+		DiscoveredProxy   bool             `json:"discovered_proxy"`
 		UseWindowsNetwork bool             `json:"use_windows_network"`
 		Box               string           `json:"box"`
 		Profile           regional.Profile `json:"profile"`
@@ -95,13 +96,38 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		}
 		probe, probeErr := netwatch.HappIP(r.Context(), proxy, 4*time.Second)
 		if probeErr != nil || !probe.Confirmed(2) {
-			respondError(http.StatusUnprocessableEntity, "happ_proxy_unverified")
+			switch {
+			case errors.Is(probeErr, netwatch.ErrHappSources), errors.Is(probeErr, netwatch.ErrHappMismatch), errors.Is(probeErr, netwatch.ErrHappFamily):
+				respondError(http.StatusUnprocessableEntity, probeErr.Error())
+			default:
+				respondError(http.StatusUnprocessableEntity, "happ_proxy_unverified")
+			}
 			return
 		}
 		if r.Context().Err() != nil {
 			return
 		}
 		if action.Action == "setup_apply" {
+			if action.ExpectedExit != "" && probe.IP != action.ExpectedExit {
+				respondError(http.StatusConflict, "happ_exit_changed")
+				return
+			}
+			if action.DiscoveredProxy {
+				ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+				defer cancel()
+				discovery, err := regional.DiscoverHappProxy(ctx)
+				found := false
+				for _, candidate := range discovery.Candidates {
+					if candidate.Endpoint == proxy.String() {
+						found = true
+						break
+					}
+				}
+				if err != nil || discovery.ScanIncomplete || !found {
+					respondError(http.StatusConflict, "happ_proxy_owner_unverified")
+					return
+				}
+			}
 			now := time.Now()
 			if err := s.G.SaveHappProxy(now, action.PreviousProxy, proxy.String()); err != nil {
 				if errors.Is(err, guard.ErrHappProxyChanged) {

@@ -240,6 +240,7 @@ func confirmedNativeLaunch(parent context.Context, target, box string, preflight
 	}
 	result := NativeResult{Box: box, Status: "unconfirmed"}
 	if queryErr != nil {
+		result.ConfirmationIssue = "initial_snapshot_unavailable"
 		return result, nil
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
@@ -247,6 +248,7 @@ func confirmedNativeLaunch(parent context.Context, target, box string, preflight
 	for ctx.Err() == nil {
 		pids, err := sandboxPIDs(ctx, starter, box)
 		if err != nil {
+			result.ConfirmationIssue = "followup_snapshot_unavailable"
 			return result, nil
 		}
 		var match uint32
@@ -258,6 +260,7 @@ func confirmedNativeLaunch(parent context.Context, target, box string, preflight
 			path, started := sandboxProcessIdentity(pid)
 			if !started.IsZero() && !started.Before(launchTime) && strings.EqualFold(filepath.Clean(target), path) {
 				if match != 0 {
+					result.ConfirmationIssue = "multiple_matching_processes"
 					return result, nil
 				}
 				match, matchedStart = pid, started
@@ -271,6 +274,7 @@ func confirmedNativeLaunch(parent context.Context, target, box string, preflight
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
+	result.ConfirmationIssue = "new_process_not_observed"
 	return result, nil
 }
 

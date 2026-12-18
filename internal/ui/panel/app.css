@@ -136,6 +136,19 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 7px 10px; min-width: 0;
 }
 .add input { flex: 1; }
+.app-identity { min-width: 0; overflow-wrap: anywhere; }
+.custom-app-form {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto;
+  width: 100%;
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .custom-app-form { grid-template-columns: minmax(0, 1fr); }
+  .custom-app-form > button { justify-self: start; white-space: normal; }
+  .item:has(.app-identity) { flex-wrap: wrap; }
+  .item .end { flex-wrap: wrap; }
+}
 input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 0; border-color: var(--accent); }
 
 .set { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-top: 1px solid var(--line); }

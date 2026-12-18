@@ -60,9 +60,10 @@ function regional() {
           </label>
           <p class="meta">${local("Создаёт стандартную песочницу. Для EXE действует политика сети Sandboxie и Windows.",
             "Creates a standard sandbox. EXEs follow the Sandboxie and Windows network policy.")}</p>
-          <label class="regional-network-choice"><input type="checkbox" data-setup-offline>
+          <label class="regional-network-choice"><input type="checkbox" data-setup-offline aria-describedby="regional-offline-hint">
             ${local("Создать песочницу без сети (WFP)", "Create an offline sandbox (WFP)")}
           </label>
+          <p id="regional-offline-hint" class="meta" hidden>${local("Для автономного режима включите WFP в Sandboxie Plus и повторите проверку.", "For offline mode, enable WFP in Sandboxie Plus and check again.")}</p>
           <button type="button" data-setup-create disabled>${local("Создать песочницу", "Create sandbox")}</button>
         </div>
         <div class="regional-actions">
@@ -77,11 +78,12 @@ function regional() {
         </label>
         <div class="regional-actions">
           <button type="button" data-setup-probe disabled>${local("Проверить адрес", "Verify endpoint")}</button>
-          <button type="button" data-setup-apply disabled>${local("Сохранить прокси", "Save proxy")}</button>
+          <button type="button" data-setup-apply aria-describedby="regional-proxy-hint" disabled>${local("Сохранить прокси", "Save proxy")}</button>
           <button type="button" data-setup-exit disabled>${local("Подставить IP для Edge", "Use IP for Edge")}</button>
           <button type="button" data-setup-exit-native disabled>${local("Подставить IP для EXE", "Use IP for EXE")}</button>
           <button type="button" data-setup-close>${local("Закрыть", "Close")}</button>
         </div>
+        <p id="regional-proxy-hint" class="meta">${local("Чтобы сохранить прокси, сначала подтвердите его выходной IP.", "Verify the proxy exit IP before saving the endpoint.")}</p>
         <p data-setup-message role="status"></p>
       </dialog>
     </div>
@@ -543,10 +545,13 @@ async function loadRegionalForm() {
   let sandboxCreationAvailable = false;
   let sandboxWFPAvailable = false;
   let previousProxy = "";
+  let discoveredProxy = "";
   let verifiedProxy = null;
 
   function updateSetupControls() {
     const verified = Boolean(verifiedProxy && verifiedProxy.input === setupUI.proxy.value.trim());
+    setup.querySelector("#regional-offline-hint").hidden = !setupLoaded || sandboxWFPAvailable;
+    setup.querySelector("#regional-proxy-hint").hidden = verified;
     setupUI.discover.disabled = setupBusy || !setupLoaded;
     setupUI["candidate-row"].hidden = setupUI.candidates.options.length === 0;
     setupUI.candidates.disabled = setupBusy;
@@ -581,6 +586,11 @@ async function loadRegionalForm() {
         "Windows did not provide the list of local listeners. Enter the endpoint from Happ manually."),
       happ_proxy_unverified: local("Два сервиса не подтвердили один выходной IP. Проверьте подключение и адрес прокси в Happ.",
         "Two services did not confirm the same exit IP. Check the connection and proxy endpoint in Happ."),
+      happ_ip_sources_unavailable: local("Для проверки нужны ответы двух сервисов IP. Проверьте доступность прокси и повторите проверку.", "Two IP services must respond. Check the proxy and retry."),
+      happ_ip_mismatch: local("Сервисы вернули разные выходные IP одного семейства.", "The services returned different exit IPs in the same family."),
+      happ_ip_family_mismatch: local("Сервис вернул IP другого семейства. Маршрут не подтверждён.", "An IP service returned the wrong address family. The route is unverified."),
+      happ_exit_changed: local("Выходной IP изменился. Проверьте подключение заново.", "The exit IP changed. Verify the connection again."),
+      happ_proxy_owner_unverified: local("Владелец порта Happ изменился или не подтверждён. Повторите поиск.", "The Happ port owner changed or could not be verified. Search again."),
       happ_proxy_changed: local("Настройки изменились в другом окне. Откройте настройку заново.",
         "Settings changed in another window. Reopen setup."),
       invalid_sandbox_name: local("Введите имя из латинских букв, цифр или подчёркиваний. Системные имена зарезервированы.",
@@ -613,6 +623,7 @@ async function loadRegionalForm() {
     setupUI.offline.checked = false;
     setupUI["box-name"].value = "";
     previousProxy = "";
+    discoveredProxy = "";
     verifiedProxy = null;
     setupUI.components.replaceChildren();
     setupUI.box.replaceChildren();
@@ -736,6 +747,7 @@ async function loadRegionalForm() {
   setupUI["candidate-use"].addEventListener("click", () => {
     if (setupUI["candidate-use"].disabled) return;
     setupUI.proxy.value = setupUI.candidates.value;
+    discoveredProxy = setupUI.candidates.value;
     verifiedProxy = null;
     updateSetupControls();
     setupUI.proxy.focus();
@@ -756,12 +768,14 @@ async function loadRegionalForm() {
   async function checkSetupProxy(apply) {
     if (setupBusy || (apply && setupUI.apply.disabled)) return;
     const input = setupUI.proxy.value.trim();
+    const expectedExit = verifiedProxy?.ip;
     verifiedProxy = null;
     setupBusy = true;
     updateSetupControls();
     setupUI.message.textContent = local("Проверяем выход через прокси…", "Checking proxy egress…");
     try {
-      const result = await setupRequest(apply ? "setup_apply" : "setup_probe");
+      const result = await setupRequest(apply ? "setup_apply" : "setup_probe", apply
+        ? {expected_exit: expectedExit, discovered_proxy: input === discoveredProxy} : {});
       if (!setup.open || !form.isConnected) return;
       verifiedProxy = {...result, input};
       if (apply) previousProxy = result.proxy;
@@ -1288,7 +1302,15 @@ async function loadRegionalForm() {
       } else if (result.native?.status === "confirmed") {
         output.textContent = `${local("Новый процесс найден в песочнице", "New process found in sandbox")} · ${result.native.box} · PID ${result.native.pid}`;
       } else {
-        output.textContent = local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified.");
+        const reasons = {
+          initial_snapshot_unavailable: local("Список процессов до запуска недоступен.", "The process list before launch was unavailable."),
+          followup_snapshot_unavailable: local("Список процессов после запуска недоступен.", "The process list after launch was unavailable."),
+          multiple_matching_processes: local("Найдено несколько подходящих процессов.", "Multiple matching processes were found."),
+          new_process_not_observed: local("Новый процесс не появился за время проверки.", "No new process appeared within the confirmation window."),
+        };
+        const reason = reasons[result.native?.confirmationIssue];
+        output.textContent = [local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified."),
+          reason, reason && local("Проверьте процессы песочницы перед повторным запуском.", "Check sandbox processes before trying again.")].filter(Boolean).join(" ");
       }
     } catch (error) {
       if (action === "native_happ") {

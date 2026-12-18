@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -61,17 +60,12 @@ func windowsProcessParents() (map[uint32]uint32, bool, error) {
 	for err = windows.Process32First(handle, &process); err == nil; err = windows.Process32Next(handle, &process) {
 		parents[process.ProcessID] = process.ParentProcessID
 		name := windows.UTF16ToString(process.ExeFile[:])
-		happRunning = happRunning || happImageName(name) || strings.EqualFold(name, "happd.exe")
+		happRunning = happRunning || happImageName(name)
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 		return nil, false, err
 	}
 	return parents, happRunning, nil
-}
-
-type happProcessIdentity struct {
-	name    string
-	started time.Time
 }
 
 func DiscoverHappProxy(ctx context.Context) (HappDiscovery, error) {
@@ -85,7 +79,7 @@ func DiscoverHappProxy(ctx context.Context) (HappDiscovery, error) {
 	if err4 != nil && err6 != nil {
 		return HappDiscovery{}, errors.Join(err4, err6)
 	}
-	listeners := append(ipv4, ipv6...)
+	listeners := loopbackBindings(append(ipv4, ipv6...))
 	identities := map[uint32]happProcessIdentity{}
 	read := func(pid uint32) happProcessIdentity {
 		if info, known := identities[pid]; known {
@@ -102,35 +96,45 @@ func DiscoverHappProxy(ctx context.Context) (HappDiscovery, error) {
 		if err := ctx.Err(); err != nil {
 			return HappDiscovery{}, err
 		}
-		child := read(listener.pid)
-		if child.started.IsZero() || child.started.After(snapshotAt) {
-			continue
-		}
-		for pid, depth := listener.pid, 0; pid != 0 && depth < 8; depth++ {
-			if happImageName(child.name) {
-				owners[listener.pid] = read(listener.pid).name
-				ownerPID[listener.address] = listener.pid
-				break
-			}
-			parent, found := parents[pid]
-			if !found || parent == pid {
-				break
-			}
-			next := read(parent)
-			// A reused parent PID can be newer than its apparent child.
-			if next.started.IsZero() || !next.started.Before(child.started) {
-				break
-			}
-			pid, child = parent, next
+		if name := happListenerProcess(listener.pid, snapshotAt, parents, read); name != "" {
+			owners[listener.pid] = name
+			ownerPID[listener.address] = listener.pid
 		}
 	}
 	candidates := verifyHappListeners(ctx, listeners, owners, func(ctx context.Context, address netip.AddrPort) bool {
+		// Either missing table can hide a competing wildcard binding.
+		if err4 != nil || err6 != nil {
+			return false
+		}
 		pid := ownerPID[address]
 		_, started := sandboxProcessIdentity(pid)
 		return started.Equal(identities[pid].started) && checkSOCKSListener(ctx, address)
 	})
+	incomplete := err4 != nil || err6 != nil || ctx.Err() != nil
+	if len(candidates) != 0 {
+		fresh4, freshErr4 := currentTCPListeners(false)
+		fresh6, freshErr6 := currentTCPListeners(true)
+		incomplete = incomplete || freshErr4 != nil || freshErr6 != nil || ctx.Err() != nil
+		freshOwners := uniqueListenerOwners(loopbackBindings(append(fresh4, fresh6...)))
+		verified := candidates[:0]
+		for _, candidate := range candidates {
+			address, err := netip.ParseAddrPort(candidate.Endpoint[len("socks5://"):])
+			if err != nil || incomplete {
+				continue
+			}
+			pid := freshOwners[address]
+			if pid == 0 || pid != ownerPID[address] {
+				continue
+			}
+			_, started := sandboxProcessIdentity(pid)
+			if started.Equal(identities[pid].started) {
+				verified = append(verified, candidate)
+			}
+		}
+		candidates = verified
+	}
 	return HappDiscovery{
 		Candidates: candidates, ProcessDetected: running, LoopbackDetected: len(owners) != 0,
-		ScanIncomplete: err4 != nil || err6 != nil || ctx.Err() != nil,
+		ScanIncomplete: incomplete,
 	}, nil
 }

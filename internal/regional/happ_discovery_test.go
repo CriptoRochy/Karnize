@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestDecodeWindowsTCPListeners(t *testing.T) {
@@ -50,6 +51,44 @@ func TestDecodeWindowsTCPListeners(t *testing.T) {
 		if _, err := decodeTCPListeners(data[:len(data)-1], ipv6); err == nil {
 			t.Fatal("accepted a truncated TCP table")
 		}
+	}
+}
+
+func TestHappServiceWildcardOwnership(t *testing.T) {
+	now := time.Now()
+	parents := map[uint32]uint32{20: 10, 30: 40, 50: 10}
+	processes := map[uint32]happProcessIdentity{
+		10: {"happd.exe", now.Add(-time.Minute)},
+		20: {"xray.exe", now.Add(-time.Second)},
+		30: {"xray.exe", now.Add(-time.Second)},
+		40: {"happd.exe", now},
+	}
+	read := func(pid uint32) happProcessIdentity { return processes[pid] }
+	if got := happListenerProcess(20, now, parents, read); got != "xray.exe" {
+		t.Fatalf("Happ service child = %q", got)
+	}
+	for _, pid := range []uint32{30, 50} {
+		if got := happListenerProcess(pid, now, parents, read); got != "" {
+			t.Fatalf("unverified owner %d accepted as %q", pid, got)
+		}
+	}
+	raw := []localTCPListener{{netip.MustParseAddrPort("[::]:10808"), 20}}
+	owners := uniqueListenerOwners(loopbackBindings(raw))
+	ipv4 := netip.MustParseAddrPort("127.0.0.1:10808")
+	ipv6 := netip.MustParseAddrPort("[::1]:10808")
+	if owners[ipv4] != 20 || owners[ipv6] != 20 {
+		t.Fatalf("wildcard targets = %v", owners)
+	}
+	raw = append(raw, localTCPListener{ipv4, 30})
+	result := verifyHappListeners(context.Background(), loopbackBindings(raw), map[uint32]string{20: "xray.exe"},
+		func(_ context.Context, address netip.AddrPort) bool {
+			if address != ipv6 {
+				t.Errorf("probed ambiguous address %s", address)
+			}
+			return true
+		})
+	if len(result) != 1 || result[0].Endpoint != "socks5://[::1]:10808" {
+		t.Fatalf("ambiguous wildcard targets = %v", result)
 	}
 }
 

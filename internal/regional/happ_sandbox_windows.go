@@ -85,7 +85,7 @@ func (h *HappSandboxes) Launch(lifetime, request context.Context, target, proxy,
 					return netwatch.IPResult{}, err
 				}
 			}
-			return netwatch.HappIP(ctx, endpoint, timeout)
+			return netwatch.HappIPForFamily(ctx, endpoint, timeout, expected.Is6())
 		}, connect)
 	if err != nil {
 		return NativeResult{}, err

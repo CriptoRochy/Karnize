@@ -13,6 +13,37 @@ import (
 	"time"
 )
 
+func TestHappFamilyAgreement(t *testing.T) {
+	for _, test := range []struct {
+		name, first, second string
+		ipv6                bool
+		want                error
+	}{
+		{"ipv4", "8.8.8.8", "8.8.8.8", false, nil},
+		{"ipv6", "2606:4700::1111", "2606:4700:0:0::1111", true, nil},
+		{"different", "8.8.8.8", "1.1.1.1", false, ErrHappMismatch},
+		{"mixed", "8.8.8.8", "2606:4700::1111", false, ErrHappFamily},
+		{"missing", "8.8.8.8", "", false, ErrHappSources},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/first" {
+					io.WriteString(w, test.first)
+					return
+				}
+				io.WriteString(w, test.second)
+			}))
+			defer server.Close()
+			client := server.Client()
+			client.Timeout = time.Second
+			result, err := happFamilyIP(context.Background(), client, []string{server.URL + "/first", server.URL + "/second"}, test.ipv6)
+			if !errors.Is(err, test.want) || result.Confirmed(2) != (test.want == nil) {
+				t.Fatalf("result = %+v, error = %v; want %v", result, err, test.want)
+			}
+		})
+	}
+}
+
 func TestHappProbeUsesExplicitHTTPProxy(t *testing.T) {
 	var directCalls, connectCalls atomic.Int32
 	var reject atomic.Bool

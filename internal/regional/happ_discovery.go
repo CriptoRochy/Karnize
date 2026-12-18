@@ -66,7 +66,7 @@ func decodeTCPListeners(data []byte, ipv6 bool) ([]localTCPListener, error) {
 			pid = binary.LittleEndian.Uint32(row[20:24])
 		}
 		ip = ip.Unmap()
-		if ip.IsLoopback() && port != 0 && pid != 0 {
+		if (ip.IsLoopback() || ip.IsUnspecified()) && port != 0 && pid != 0 {
 			listeners = append(listeners, localTCPListener{netip.AddrPortFrom(ip, port), pid})
 		}
 	}
@@ -75,11 +75,72 @@ func decodeTCPListeners(data []byte, ipv6 bool) ([]localTCPListener, error) {
 
 func happImageName(name string) bool {
 	switch strings.ToLower(name) {
-	case "happ.exe", "happ desktop.exe", "happ-desktop.exe":
+	case "happ.exe", "happ desktop.exe", "happ-desktop.exe", "happd.exe":
 		return true
 	default:
 		return false
 	}
+}
+
+type happProcessIdentity struct {
+	name    string
+	started time.Time
+}
+
+func happListenerProcess(pid uint32, snapshotAt time.Time, parents map[uint32]uint32, read func(uint32) happProcessIdentity) string {
+	owner := read(pid)
+	if owner.name == "" || owner.started.IsZero() || owner.started.After(snapshotAt) {
+		return ""
+	}
+	child := owner
+	for depth := 0; pid != 0 && depth < 8; depth++ {
+		if happImageName(child.name) {
+			return owner.name
+		}
+		parent := parents[pid]
+		if parent == 0 || parent == pid {
+			break
+		}
+		next := read(parent)
+		// A reused parent PID can be newer than its apparent child.
+		if next.name == "" || next.started.IsZero() || !next.started.Before(child.started) {
+			break
+		}
+		pid, child = parent, next
+	}
+	return ""
+}
+
+// Expand wildcard bindings only into local probe targets. An IPv6 wildcard
+// may accept IPv4-mapped connections. Treat it as a potential competing owner
+// on IPv4 even if the socket ultimately rejects that family.
+func loopbackBindings(listeners []localTCPListener) []localTCPListener {
+	var expanded []localTCPListener
+	for _, listener := range listeners {
+		ip, port := listener.address.Addr(), listener.address.Port()
+		if ip.IsLoopback() {
+			expanded = append(expanded, listener)
+		} else if ip.IsUnspecified() {
+			expanded = append(expanded, localTCPListener{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), port), listener.pid})
+			if ip.Is6() {
+				expanded = append(expanded, localTCPListener{netip.AddrPortFrom(netip.IPv6Loopback(), port), listener.pid})
+			}
+		}
+	}
+	return expanded
+}
+
+func uniqueListenerOwners(listeners []localTCPListener) map[netip.AddrPort]uint32 {
+	owners := make(map[netip.AddrPort]uint32)
+	for _, item := range listeners {
+		if pid, present := owners[item.address]; !present || pid != item.pid {
+			owners[item.address] = item.pid
+			if present {
+				owners[item.address] = 0
+			}
+		}
+	}
+	return owners
 }
 
 func checkSOCKSListener(ctx context.Context, address netip.AddrPort) bool {
@@ -116,14 +177,7 @@ func verifyHappListeners(ctx context.Context, listeners []localTCPListener, owne
 		address netip.AddrPort
 		process string
 	}
-	ownerByAddress := map[netip.AddrPort]uint32{}
-	for _, item := range listeners {
-		if pid, present := ownerByAddress[item.address]; present && pid != item.pid {
-			ownerByAddress[item.address] = 0
-		} else if !present {
-			ownerByAddress[item.address] = item.pid
-		}
-	}
+	ownerByAddress := uniqueListenerOwners(listeners)
 	var candidates []candidate
 	seen := map[netip.AddrPort]bool{}
 	for _, item := range listeners {
