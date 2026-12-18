@@ -1,6 +1,18 @@
 param(
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\Karnize'),
     [string]$OutputPath = (Join-Path (Get-Location) 'karnize-regional-acceptance.json'),
+    [string]$ProbeBox,
+    [string]$SandboxieStart,
+    [string]$ProbeExecutable,
+    [string]$ProbeToken,
+    [string]$ProbeTcp4,
+    [string]$ProbeTcp6,
+    [string]$ProbeUdp4,
+    [string]$ProbeUdp6,
+    [ValidateSet('Blocked', 'Reachable')][string]$ExpectedInSandbox = 'Blocked',
+    [string]$ExpectedSandboxPeer,
+    [string]$ExpectedControlPeer,
+    [switch]$RequireProbePass,
     [switch]$Interactive
 )
 $ErrorActionPreference = 'Stop'
@@ -26,6 +38,117 @@ Test-RegionalDependency 'EdgeInstalled' ($edge.Count -gt 0)
 $starter = @($roots | Where-Object { (Test-Path -LiteralPath (Join-Path $_ 'Sandboxie-Plus\Start.exe')) -or
     (Test-Path -LiteralPath (Join-Path $_ 'Sandboxie\Start.exe')) })
 Test-RegionalDependency 'SandboxieStartExePresent' ($starter.Count -gt 0)
+function Invoke-RegionalNetworkProbe([string]$Endpoint, [string]$Protocol, [bool]$Sandboxed) {
+    $placement = '-outside'
+    $expectedPeer = $ExpectedControlPeer
+    if ($Sandboxed) {
+        $placement = "-box $ProbeBox"
+        $expectedPeer = $ExpectedSandboxPeer
+    }
+    $arguments = "probe -endpoint $Endpoint -protocol $Protocol -token $ProbeToken $placement"
+    if ($expectedPeer) { $arguments += " -expected-peer $expectedPeer" }
+    $exe = $ProbeExecutable
+    if ($Sandboxed) {
+        $exe = $SandboxieStart
+        $arguments = '/box:' + $ProbeBox + ' /wait "' + $ProbeExecutable + '" ' + $arguments
+    }
+    try {
+        $process = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        try {
+            if (!$process.WaitForExit(15000)) {
+                # Kill only the helper process created by this invocation.
+                try { $process.Kill() } catch {}
+                return -1
+            }
+            return $process.ExitCode
+        } finally { $process.Dispose() }
+    } catch { return -1 }
+}
+
+$controlled = [ordered]@{
+    SandboxieTCPv4 = @{ Endpoint = $ProbeTcp4; Protocol = 'tcp'; Family = 'InterNetwork' }
+    SandboxieTCPv6 = @{ Endpoint = $ProbeTcp6; Protocol = 'tcp'; Family = 'InterNetworkV6' }
+    SandboxieUDPv4 = @{ Endpoint = $ProbeUdp4; Protocol = 'udp'; Family = 'InterNetwork' }
+    SandboxieUDPv6 = @{ Endpoint = $ProbeUdp6; Protocol = 'udp'; Family = 'InterNetworkV6' }
+}
+$selected = @($controlled.GetEnumerator() | Where-Object { $_.Value.Endpoint })
+if ($RequireProbePass -and $selected.Count -eq 0) {
+    throw 'RequireProbePass needs at least one controlled endpoint.'
+}
+if ($selected.Count -gt 0) {
+    if ($ProbeBox -notmatch '^[A-Za-z0-9_]{1,32}$' -or $ProbeToken -notmatch '^[A-Fa-f0-9]{32}$') {
+        throw 'Controlled probes require a Sandboxie box and a 32-digit hexadecimal challenge.'
+    }
+    if ($ExpectedInSandbox -eq 'Blocked' -and $ExpectedSandboxPeer) {
+        throw 'ExpectedSandboxPeer applies only when ExpectedInSandbox is Reachable.'
+    }
+    foreach ($peer in @($ExpectedSandboxPeer, $ExpectedControlPeer)) {
+        $parsed = $null
+        if ($peer -and ($peer -notmatch '^[0-9A-Fa-f:.]+$' -or ![Net.IPAddress]::TryParse($peer, [ref]$parsed))) {
+            throw 'Expected source IPs must be numeric IPv4 or IPv6 addresses.'
+        }
+    }
+    foreach ($entry in $selected) {
+        $endpointMatch = [regex]::Match($entry.Value.Endpoint, '^(?:\[([0-9A-Fa-f:.]+)\]|([0-9.]+)):([0-9]{1,5})$')
+        if (!$endpointMatch.Success) {
+            throw 'Provide a numeric address and port for each controlled endpoint.'
+        }
+        $hostPart = if ($endpointMatch.Groups[1].Success) { $endpointMatch.Groups[1].Value } else { $endpointMatch.Groups[2].Value }
+        $port = [int]$endpointMatch.Groups[3].Value
+        $parsed = $null
+        if ($port -lt 1 -or $port -gt 65535 -or ![Net.IPAddress]::TryParse($hostPart, [ref]$parsed) -or
+            $parsed.AddressFamily.ToString() -ne $entry.Value.Family) {
+            throw 'The controlled endpoint must match the selected IP family and have a valid port.'
+        }
+    }
+    if (!$SandboxieStart) {
+        $SandboxieStart = $roots | ForEach-Object {
+            Join-Path $_ 'Sandboxie-Plus\Start.exe'
+            Join-Path $_ 'Sandboxie\Start.exe'
+        } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    }
+    if (!$ProbeExecutable) {
+        $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        $suffix = if ($arch -eq 'ARM64') { 'arm64' } else { 'amd64' }
+        $ProbeExecutable = Join-Path $PSScriptRoot "Karnize-Regional-Probe-$suffix.exe"
+    }
+    if (!$SandboxieStart -or !($ProbeExecutable) -or
+        !(Test-Path -LiteralPath $SandboxieStart -PathType Leaf) -or !(Test-Path -LiteralPath $ProbeExecutable -PathType Leaf)) {
+        throw 'Controlled probes require Sandboxie Start.exe and the Regional Probe executable.'
+    }
+    $SandboxieStart = (Resolve-Path -LiteralPath $SandboxieStart).Path
+    $ProbeExecutable = (Resolve-Path -LiteralPath $ProbeExecutable).Path
+}
+foreach ($entry in $controlled.GetEnumerator()) {
+    if (!$entry.Value.Endpoint) {
+        Add-RegionalResult $entry.Key 'NOT TESTED' 'Unexecuted'
+        continue
+    }
+    $before = Invoke-RegionalNetworkProbe $entry.Value.Endpoint $entry.Value.Protocol $false
+    if ($before -ne 41) {
+        Add-RegionalResult $entry.Key 'INCONCLUSIVE' 'ControlBeforeFailed'
+        continue
+    }
+    $inside = Invoke-RegionalNetworkProbe $entry.Value.Endpoint $entry.Value.Protocol $true
+    $after = Invoke-RegionalNetworkProbe $entry.Value.Endpoint $entry.Value.Protocol $false
+    if ($after -ne 41) {
+        Add-RegionalResult $entry.Key 'INCONCLUSIVE' 'ControlAfterFailed'
+        continue
+    }
+    switch ($inside) {
+        41 {
+            $status = if ($ExpectedInSandbox -eq 'Reachable') { 'PASS' } else { 'FAIL' }
+            Add-RegionalResult $entry.Key $status 'ControlledReplyReceived'
+        }
+        42 {
+            $status = if ($ExpectedInSandbox -eq 'Blocked') { 'PASS' } else { 'FAIL' }
+            Add-RegionalResult $entry.Key $status 'ControlledReplyUnavailable'
+        }
+        44 { Add-RegionalResult $entry.Key 'FAIL' 'WrongSourceIP' }
+        default { Add-RegionalResult $entry.Key 'INCONCLUSIVE' 'ProbeOrPlacementUnverified' }
+    }
+}
+
 $manual = [ordered]@{
     UpgradePreservesSessions = 'Verify an existing Edge session remains available after installing the update.'
     ConnectionSetup = 'Open connection setup. Compare Sandboxie boxes and service state with Windows, reject an invalid Happ endpoint, then verify and save a real loopback Happ proxy. Confirm that filling the Edge exit IP is explicit.'
@@ -65,3 +188,12 @@ foreach ($entry in $manual.GetEnumerator()) {
     ManualResultsReportedByOperator = [bool]$Interactive
     Results = $results.ToArray()
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $OutputPath -Encoding utf8
+
+
+if ($RequireProbePass) {
+    foreach ($entry in $selected) {
+        if (!($results | Where-Object { $_.Check -eq $entry.Key -and $_.Status -eq 'PASS' })) {
+            throw 'One or more controlled network probes did not pass. See the JSON report.'
+        }
+    }
+}

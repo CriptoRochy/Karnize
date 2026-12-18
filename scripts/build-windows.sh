@@ -23,6 +23,9 @@ for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=windows GOARCH=$arch \
     go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$VERSION" \
     -o dist/karnize-windows-$arch.exe ./cmd/karnize
+  CGO_ENABLED=0 GOOS=windows GOARCH=$arch \
+    go build -trimpath -ldflags "-s -w" \
+    -o "dist/Karnize-Regional-Probe-$arch.exe" ./tools/regional-probe
 done
 rm -f cmd/karnize/rsrc_windows_*.syso
 echo "built dist/karnize-windows-{amd64,arm64}.exe ($VERSION)"

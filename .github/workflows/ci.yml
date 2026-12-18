@@ -130,6 +130,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/system-router | Out-Null
           Copy-Item dist/karnize-windows-amd64.exe dist/system-router/Karnize-Router.exe
+          foreach ($architecture in @('amd64', 'arm64')) {
+            Copy-Item "dist/Karnize-Regional-Probe-$architecture.exe" dist/system-router
+          }
+          $probeVersion = & ./dist/system-router/Karnize-Regional-Probe-amd64.exe version
+          if ($LASTEXITCODE -ne 0 -or $probeVersion -ne 'karnize-regional-probe 1') {
+            throw 'Unexpected regional network probe build'
+          }
           Copy-Item dist/Karnize-Recover.exe, scripts/system-router.ps1, scripts/router-diagnostics.ps1, scripts/test-system-router.ps1, scripts/router-preflight.ps1, scripts/router-report.ps1, scripts/Karnize-Network-Test.ps1, scripts/Karnize-Regional-Acceptance.ps1, docs/REGIONAL_WINDOWS_ACCEPTANCE.md, docs/windows-system-router.md, docs/windows-acceptance.md, docs/LICENSE-tailscale-wf, LICENSE, NOTICE dist/system-router
           Copy-Item $env:KARNIZE_TEST_SING_BOX dist/system-router
           Copy-Item (Join-Path (Split-Path $env:KARNIZE_TEST_SING_BOX) LICENSE) dist/system-router/LICENSE-sing-box
