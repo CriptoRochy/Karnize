@@ -12,7 +12,11 @@ import (
 
 // Sandboxie driver protocol API_QUERY_DRIVER_INFO, class 0, as defined in
 // Sandboxie/core/drv/api_defs.h and used by Sandboxie Plus GetFeatureFlags.
-const sandboxieQueryDriverInfo = 0x12340044
+const (
+	sandboxieQueryDriverInfo = 0x12340044
+	sandboxieFeatureWFP      = 0x01
+	sandboxieFeatureNetProxy = 0x100
+)
 
 func sandboxieKernelFeatures(starter string) (uint32, bool) {
 	name := filepath.Join(filepath.Dir(starter), "SbieDll.dll")
@@ -39,8 +43,7 @@ func sandboxieKernelFeatures(starter string) (uint32, bool) {
 
 func sandboxieWFPReady(starter string) bool {
 	flags, ok := sandboxieKernelFeatures(starter)
-	const featureWFP = 0x01
-	return ok && flags&featureWFP != 0 && windowsServiceState("BFE") == "running"
+	return ok && flags&sandboxieFeatureWFP != 0 && windowsServiceState("BFE") == "running"
 }
 
 func ConfirmedOfflineLaunch(parent context.Context, target, box string) (NativeResult, error) {

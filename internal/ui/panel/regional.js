@@ -121,6 +121,11 @@ function regional() {
         <input name="expected_exit" placeholder="IPv4 / IPv6" maxlength="64">
       </label>
       <p class="meta">${local("С указанным IP Karnize проверяет выход через Happ и закрывает соединения прокси, если проверка перестаёт проходить.", "With an IP set, Karnize checks Happ egress and closes proxy connections when verification fails.")}</p>
+      <label>${local("Запрещённые IP назначения", "Blocked destination IPs")}
+        <input name="blocked_ips" maxlength="4096" placeholder="IPv4, IPv6, CIDR">
+      </label>
+      <p class="meta">${local("Список применяется к этому запуску Edge и требует прокси Happ SOCKS5 и разрешённого выходного IP.",
+        "The list applies to this Edge launch and requires a Happ SOCKS5 proxy and an allowed exit IP.")}</p>
       <label>URL <input name="url" type="url" placeholder="https://example.com"></label>
       <p>${local("Трафик браузера использует прокси Happ из настроек.", "Browser traffic uses the Happ proxy from Settings.")}</p>
       <button type="submit" name="action" value="save" formnovalidate>${local("Сохранить регион", "Save region")}</button>
@@ -235,6 +240,7 @@ async function loadRegionalForm() {
     if (previous !== active) {
       fields.url.value = "";
       fields.expected_exit.value = "";
+      fields.blocked_ips.value = "";
       form.querySelector("#regional-city").value = "";
       resetMap();
       form.querySelector("#regional-applications").value = "";
@@ -547,6 +553,7 @@ async function loadRegionalForm() {
         ["Sandboxie Start.exe", status.sandboxieFound],
         [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || local("нет данных", "unknown")],
         ["Sandboxie WFP", sandboxWFPAvailable],
+        [local("Перехват SOCKS5 в Sandboxie", "Sandboxie SOCKS5 interception"), Boolean(status.sandboxieInterception)],
         ["Node.js", status.nodeAvailable],
         [local("Файлы браузерного модуля", "Browser module files"), status.browserFiles],
       ]) {
@@ -958,6 +965,15 @@ async function loadRegionalForm() {
         payload.target = fields.url.value;
         const expected = fields.expected_exit.value.trim();
         if (expected) payload.expected_exit = expected;
+        const blocked = fields.blocked_ips.value.trim();
+        if (blocked) {
+          if (!expected) {
+            output.textContent = local("Для фильтрации укажите разрешённый выходной IP.",
+              "Enter an allowed exit IP to filter destinations.");
+            return;
+          }
+          payload.blocked_ips = blocked;
+        }
         if (!payload.target.trim()) {
           output.textContent = local("Введите адрес сайта.", "Enter a website URL.");
           return;

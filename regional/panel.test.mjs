@@ -61,10 +61,14 @@ test('regional form keeps edits and routes keyboard actions during state polling
     await page.getByText('Регион сохранён.').waitFor();
     assert.equal(posts.at(-1).action, 'save');
     assert.equal('target' in posts.at(-1), false);
+    await page.locator('[name=blocked_ips]').fill('8.8.4.4, 2001:4860::/32');
+    await url.press('Enter');
+    await page.getByText('Для фильтрации укажите разрешённый выходной IP.').waitFor();
     await page.locator('[name=expected_exit]').fill('8.8.8.8');
     await url.press('Enter');
     await page.getByText('Проверено в браузере', { exact: false }).waitFor();
     assert.equal(posts.at(-1).expected_exit, '8.8.8.8');
+    assert.equal(posts.at(-1).blocked_ips, '8.8.4.4, 2001:4860::/32');
     assert.deepEqual([posts.at(-1).action, posts.at(-1).target], ['web', 'https://example.test/?private=1']);
     const exe = page.locator('[name=exe]');
     await exe.fill('C:\\Apps\\Demo.exe');

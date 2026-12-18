@@ -68,7 +68,9 @@ func sandboxieSetup() SetupStatus {
 		return status
 	}
 	status.SandboxieFound = true
-	status.SandboxieWFP = sandboxieWFPReady(starter)
+	flags, reported := sandboxieKernelFeatures(starter)
+	status.SandboxieWFP = reported && flags&sandboxieFeatureWFP != 0 && windowsServiceState("BFE") == "running"
+	status.SandboxieInterception = reported && flags&sandboxieFeatureNetProxy != 0
 	status.SandboxieCanCreate = status.SandboxieService == "running" && sandboxieIni(starter) != ""
 	boxes, err := listSandboxes(starter)
 	if err != nil {

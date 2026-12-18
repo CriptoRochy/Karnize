@@ -48,7 +48,7 @@ func (b *Browser) NetworkStatus() string {
 	return "blocked"
 }
 
-func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, expectedExit string, p Profile) (LaunchResult, error) {
+func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, expectedExit, blockedIPs string, p Profile) (LaunchResult, error) {
 	if runtime.GOOS != "windows" {
 		return LaunchResult{}, errors.New("regional launch is available on Windows")
 	}
@@ -58,6 +58,20 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, exp
 	u, err := config.ParseHappProxy(proxy)
 	if err != nil || u == nil {
 		return LaunchResult{}, errors.New("configure the local Happ proxy in Karnize settings")
+	}
+	rules, err := parseBlockedDestinations(blockedIPs)
+	if err != nil {
+		return LaunchResult{}, err
+	}
+	var connect proxyConnection
+	if len(rules) != 0 {
+		if u.Scheme != "socks5" || expectedExit == "" {
+			return LaunchResult{}, errors.New("destination IP filtering requires Happ SOCKS5 and an allowed public exit IP")
+		}
+		connect, err = filteredSOCKSConnection(u.Host, rules)
+		if err != nil {
+			return LaunchResult{}, err
+		}
 	}
 	var expected netip.Addr
 	if expectedExit != "" {
@@ -111,7 +125,7 @@ func (b *Browser) Launch(lifetime context.Context, directory, target, proxy, exp
 	ctx, cancel := context.WithCancel(lifetime)
 	endpoint := u.String()
 	if expected.IsValid() {
-		gate, err := startWebGate(ctx, u, expected, netwatch.HappIP)
+		gate, err := startProxyGate(ctx, u, expected, netwatch.HappIP, connect)
 		if err != nil {
 			cancel()
 			reset()

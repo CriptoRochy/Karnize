@@ -38,6 +38,7 @@ $manual = [ordered]@{
     SandboxiePID = 'Launch the EXE and verify the PID and box against Sandboxie Plus.'
     HappBrowser = 'Verify the regional browser egress through a configured real Happ profile and controlled endpoint.'
     HappExitIPGate = 'Set the verified public exit IP in Edge. Test a wrong IP before launch, then disconnect Happ during an active transfer. Confirm the relay blocks, browser stays open, and new requests recover when both probes agree again.'
+    HappDestinations = 'With Happ SOCKS5 and an allowed exit IP, block a controlled IPv4 and IPv6 destination. Check that the endpoints receive no request when addressed directly or by a hostname resolving to them. Confirm an unblocked endpoint still works.'
     BrowserLifecycle = 'Close Karnize during an open browser session and verify cleanup and successful profile reopening.'
     HappOutage = 'Disconnect Happ, verify no direct connection at the controlled endpoint, and test recovery.'
     NativeRoute = 'Only for a supported route, verify egress from the EXE itself and from a control process.'

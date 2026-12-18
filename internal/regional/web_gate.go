@@ -27,10 +27,17 @@ type webGate struct {
 	upstream *url.URL
 	expected netip.Addr
 	probe    webProbe
+	connect  proxyConnection
 
 	mu      sync.Mutex
 	allowed bool
-	clients map[net.Conn]net.Conn
+	clients map[net.Conn]*gateClient
+}
+
+type gateClient struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	upstream net.Conn
 }
 
 func parseExpectedExit(raw string) (netip.Addr, error) {
@@ -43,10 +50,14 @@ func parseExpectedExit(raw string) (netip.Addr, error) {
 }
 
 func startWebGate(parent context.Context, upstream *url.URL, expected netip.Addr, probe webProbe) (*webGate, error) {
+	return startProxyGate(parent, upstream, expected, probe, nil)
+}
+
+func startProxyGate(parent context.Context, upstream *url.URL, expected netip.Addr, probe webProbe, connect proxyConnection) (*webGate, error) {
 	ctx, cancel := context.WithCancel(parent)
 	g := &webGate{
 		ctx: ctx, cancel: cancel, upstream: upstream, expected: expected,
-		probe: probe, clients: make(map[net.Conn]net.Conn),
+		probe: probe, connect: connect, clients: make(map[net.Conn]*gateClient),
 	}
 	if !g.check() {
 		cancel()
@@ -91,10 +102,11 @@ func (g *webGate) setAllowed(allowed bool) {
 	if g.allowed {
 		return
 	}
-	for client, upstream := range g.clients {
+	for client, session := range g.clients {
+		session.cancel()
 		client.Close()
-		if upstream != nil {
-			upstream.Close()
+		if session.upstream != nil {
+			session.upstream.Close()
 		}
 		delete(g.clients, client)
 	}
@@ -123,26 +135,37 @@ func (g *webGate) accept() {
 		}
 		g.mu.Lock()
 		allowed := g.allowed && g.ctx.Err() == nil && len(g.clients) < 128
+		var session *gateClient
 		if allowed {
-			g.clients[client] = nil
+			ctx, cancel := context.WithCancel(g.ctx)
+			session = &gateClient{ctx: ctx, cancel: cancel}
+			g.clients[client] = session
 		}
 		g.mu.Unlock()
 		if allowed {
-			go g.relay(client)
+			go g.relay(client, session)
 		} else {
 			client.Close()
 		}
 	}
 }
 
-func (g *webGate) relay(client net.Conn) {
+func (g *webGate) relay(client net.Conn, session *gateClient) {
 	defer client.Close()
+	defer session.cancel()
 	defer func() {
 		g.mu.Lock()
 		delete(g.clients, client)
 		g.mu.Unlock()
 	}()
-	upstream, err := (&net.Dialer{Timeout: webProbeTimeout}).DialContext(g.ctx, "tcp", g.upstream.Host)
+	var upstream net.Conn
+	var ready func() error
+	var err error
+	if g.connect != nil {
+		upstream, ready, err = g.connect(session.ctx, client)
+	} else {
+		upstream, err = (&net.Dialer{Timeout: webProbeTimeout}).DialContext(session.ctx, "tcp", g.upstream.Host)
+	}
 	if err != nil {
 		return
 	}
@@ -150,10 +173,10 @@ func (g *webGate) relay(client net.Conn) {
 	g.mu.Lock()
 	_, stillAllowed := g.clients[client]
 	if stillAllowed {
-		g.clients[client] = upstream
+		session.upstream = upstream
 	}
 	g.mu.Unlock()
-	if !stillAllowed {
+	if !stillAllowed || (ready != nil && ready() != nil) {
 		return
 	}
 	done := make(chan struct{})
@@ -161,8 +184,10 @@ func (g *webGate) relay(client net.Conn) {
 		defer close(done)
 		if _, err := io.Copy(upstream, client); err != nil {
 			upstream.Close()
+		} else if half, ok := upstream.(interface{ CloseWrite() error }); ok {
+			half.CloseWrite()
 		} else {
-			upstream.(*net.TCPConn).CloseWrite()
+			upstream.Close()
 		}
 	}()
 	io.Copy(client, upstream)

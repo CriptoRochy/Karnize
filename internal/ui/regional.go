@@ -42,6 +42,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		Target            string           `json:"target"`
 		ID                string           `json:"id"`
 		Name              string           `json:"name"`
+		BlockedIPs        string           `json:"blocked_ips"`
 		ExpectedExit      string           `json:"expected_exit"`
 		Offline           bool             `json:"offline"`
 		UseWindowsNetwork bool             `json:"use_windows_network"`
@@ -139,7 +140,7 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 			}
 			proxy := s.G.Snapshot(time.Now()).Config.HappProxy
 			var result regional.LaunchResult
-			result, err = s.browser.Launch(ctx, current.Directory(app.Dir()), target, proxy, strings.TrimSpace(action.ExpectedExit), action.Profile)
+			result, err = s.browser.Launch(ctx, current.Directory(app.Dir()), target, proxy, strings.TrimSpace(action.ExpectedExit), action.BlockedIPs, action.Profile)
 			if err == nil {
 				writeJSON(w, result)
 				return
