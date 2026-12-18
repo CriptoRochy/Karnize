@@ -149,7 +149,15 @@ jobs:
               !($report.Results | Where-Object { $_.Check -eq 'PacketAcceptance' -and $_.Status -eq 'NOT TESTED' })) {
             throw 'Unexpected Network Test report'
           }
-          $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe) +
+          foreach ($architecture in @('amd64', 'arm64')) {
+            $portable = Join-Path $env:RUNNER_TEMP "karnize-portable-$architecture"
+            New-Item -ItemType Directory -Force $portable | Out-Null
+            Copy-Item "dist/karnize-windows-$architecture.exe" (Join-Path $portable 'Karnize.exe')
+            Copy-Item dist/regional $portable -Recurse
+            Copy-Item docs/regional-sandbox.md, docs/REGIONAL_WINDOWS_ACCEPTANCE.md, docs/LICENSE-tailscale-wf, LICENSE $portable
+            Compress-Archive -Path "$portable/*" -DestinationPath "dist/Karnize-Windows-$architecture-Portable.zip"
+          }
+          $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe, dist/Karnize-Windows-*-Portable.zip, dist/karnize-windows-*.exe) +
                    @(Get-ChildItem dist/system-router -Recurse -File)
           $base = (Resolve-Path dist).Path
           $lines = $items | Sort-Object FullName | ForEach-Object {
@@ -167,6 +175,8 @@ jobs:
           path: |
             dist/Karnize-*-Setup-x64.exe
             dist/Karnize-Recover.exe
+            dist/karnize-windows-*.exe
+            dist/Karnize-Windows-*-Portable.zip
             dist/system-router/
             dist/SHA256SUMS.txt
           if-no-files-found: error
