@@ -629,12 +629,29 @@ async function loadRegionalForm() {
       const service = {
         running: local("работает", "running"), stopped: local("остановлена", "stopped"),
         missing: local("отсутствует", "missing"), transitioning: local("меняет состояние", "transitioning"),
+        unknown: local("состояние неизвестно", "status unknown"),
       };
+      const driverIssues = {
+        dll_incompatible: local("несовместимая архитектура или формат SbieDll.dll", "incompatible SbieDll.dll architecture or format"),
+        dll_load_failed: local("не удалось загрузить SbieDll.dll", "could not load SbieDll.dll"),
+        driver_api_unavailable: local("в SbieDll.dll отсутствует API проверки возможностей", "SbieDll.dll lacks the feature query API"),
+        driver_access_denied: local("драйвер отказал в доступе", "driver denied access"),
+        driver_query_failed: local("запрос возможностей драйвера завершился ошибкой", "driver feature query failed"),
+      };
+      const available = local("доступно", "available");
+      const unreported = local("драйвер не сообщает о поддержке", "driver does not report support");
+      const unknown = local("состояние неизвестно", "status unknown");
+      const driverIssue = driverIssues[status.sandboxieDriverIssue] || (status.sandboxieFound && !status.sandboxieDriverIssue ? "" : unknown);
+      const wfp = sandboxWFPAvailable ? available : driverIssue || (status.sandboxieWFPReported
+        ? local("проверьте службу BFE", "check the BFE service") : unreported);
+      const interception = status.sandboxieInterception ? available : driverIssue || (status.sandboxieProxyReported
+        ? local("драйвер не подтвердил сертификат", "driver did not confirm the certificate") : unreported);
       for (const [label, value] of [
         ["Sandboxie Start.exe", status.sandboxieFound],
-        [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || local("нет данных", "unknown")],
-        ["Sandboxie WFP", sandboxWFPAvailable],
-        [local("Перехват SOCKS5 в Sandboxie", "Sandboxie SOCKS5 interception"), Boolean(status.sandboxieInterception)],
+        [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || unknown],
+        [local("Служба фильтрации Windows (BFE)", "Windows filtering service (BFE)"), service[status.windowsFiltering] || unknown],
+        ["Sandboxie WFP", wfp],
+        [local("Перехват SOCKS5 в Sandboxie", "Sandboxie SOCKS5 interception"), interception],
         ["Node.js", status.nodeAvailable],
         [local("Файлы браузерного модуля", "Browser module files"), status.browserFiles],
       ]) {
@@ -694,8 +711,8 @@ async function loadRegionalForm() {
       }
       setupUI.message.textContent = setupUI.candidates.options.length
         ? local("Выберите найденный адрес, затем проверьте выходной IP.", "Choose a detected endpoint, then verify its exit IP.")
-        : local("Локальный SOCKS5 не найден. Запустите Happ или скопируйте адрес из его настроек.",
-          "No local SOCKS5 endpoint was found. Start Happ or copy the endpoint from its settings.");
+        : local("Локальный SOCKS5 не найден. Подключите Happ в режиме с локальным прокси. Если адрес указан в Happ, введите его и нажмите «Проверить».",
+          "No local SOCKS5 endpoint was found. Connect Happ in a mode with a local proxy. If Happ displays an endpoint, enter it and select Verify.");
     } catch (error) {
       setupUI.message.textContent = setupError(error);
     } finally { setupBusy = false; updateSetupControls(); }

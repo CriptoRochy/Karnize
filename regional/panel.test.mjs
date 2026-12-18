@@ -196,6 +196,7 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         if (body.action === 'setup_status') {
           return route.fulfill({ json: { proxy: 'socks5://127.0.0.1:10808', setup: {
             sandboxieFound: true, sandboxieService: 'running', sandboxieCanCreate: true, sandboxieWFP: true, sandboxieBoxes: ['OtherBox'],
+            windowsFiltering: 'running', sandboxieWFPReported: true, sandboxieProxyReported: true, sandboxieInterception: false,
             nodeAvailable: true, browserFiles: true,
           } } });
         }
@@ -283,6 +284,8 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('#regional-open-setup').click();
     await page.getByText('Sandboxie service · running', { exact: true }).waitFor();
     assert.equal(await locate('[data-setup-apply]').isDisabled(), true);
+    await page.getByText('Windows filtering service (BFE) · running', { exact: true }).waitFor();
+    await page.getByText('Sandboxie SOCKS5 interception · driver did not confirm the certificate', { exact: true }).waitFor();
     await locate('[data-setup-discover]').click();
     await page.getByText('Choose a detected endpoint, then verify its exit IP.', { exact: true }).waitFor();
     assert.equal(await locate('[data-setup-proxy]').inputValue(), 'socks5://127.0.0.1:10808');

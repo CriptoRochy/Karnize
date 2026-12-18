@@ -2,6 +2,7 @@ package regional
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -10,41 +11,43 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Sandboxie driver protocol API_QUERY_DRIVER_INFO, class 0, as defined in
-// Sandboxie/core/drv/api_defs.h and used by Sandboxie Plus GetFeatureFlags.
 const (
-	sandboxieQueryDriverInfo  = 0x12340044
 	sandboxieFeatureWFP       = 0x01
 	sandboxieFeatureNetProxy  = 0x100
 	sandboxieFeatureCertified = 0x80000000
 )
 
-func sandboxieKernelFeatures(starter string) (uint32, bool) {
+func sandboxieKernelFeatures(starter string) (uint32, string) {
 	name := filepath.Join(filepath.Dir(starter), "SbieDll.dll")
 	handle, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	if err != nil {
-		return 0, false
+		if errors.Is(err, windows.ERROR_BAD_EXE_FORMAT) || errors.Is(err, windows.ERROR_EXE_MACHINE_TYPE_MISMATCH) {
+			return 0, "dll_incompatible"
+		}
+		return 0, "dll_load_failed"
 	}
 	defer windows.FreeLibrary(handle)
 	dll := &windows.DLL{Name: "SbieDll.dll", Handle: handle}
-	ioctl, err := dll.FindProc("SbieApi_Ioctl")
+	query, err := dll.FindProc("SbieApi_QueryDrvInfo")
 	if err != nil {
-		return 0, false
+		return 0, "driver_api_unavailable"
 	}
+	// Sandboxie Plus GetFeatureFlags queries information class 0 into a ULONG.
 	var flags uint32
-	var args [8]uint64
-	var pin runtime.Pinner
-	pin.Pin(&flags)
-	pin.Pin(&args)
-	defer pin.Unpin()
-	args = [8]uint64{sandboxieQueryDriverInfo, 0, uint64(uintptr(unsafe.Pointer(&flags))), 4}
-	status, _, _ := ioctl.Call(uintptr(unsafe.Pointer(&args[0])))
-	return flags, uint32(status) == 0
+	status, _, _ := query.Call(0, uintptr(unsafe.Pointer(&flags)), unsafe.Sizeof(flags))
+	runtime.KeepAlive(&flags)
+	if uint32(status) != 0 {
+		if uint32(status) == uint32(windows.STATUS_ACCESS_DENIED) {
+			return 0, "driver_access_denied"
+		}
+		return 0, "driver_query_failed"
+	}
+	return flags, ""
 }
 
 func sandboxieWFPReady(starter string) bool {
-	flags, ok := sandboxieKernelFeatures(starter)
-	return ok && flags&sandboxieFeatureWFP != 0 && windowsServiceState("BFE") == "running"
+	flags, issue := sandboxieKernelFeatures(starter)
+	return issue == "" && flags&sandboxieFeatureWFP != 0 && windowsServiceState("BFE") == "running"
 }
 
 func ConfirmedOfflineLaunch(parent context.Context, target, box string) (NativeResult, error) {

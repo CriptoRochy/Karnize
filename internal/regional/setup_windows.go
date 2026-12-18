@@ -68,9 +68,13 @@ func sandboxieSetup() SetupStatus {
 		return status
 	}
 	status.SandboxieFound = true
-	flags, reported := sandboxieKernelFeatures(starter)
-	status.SandboxieWFP = reported && flags&sandboxieFeatureWFP != 0 && windowsServiceState("BFE") == "running"
-	status.SandboxieInterception = reported && flags&(sandboxieFeatureNetProxy|sandboxieFeatureCertified) == sandboxieFeatureNetProxy|sandboxieFeatureCertified
+	status.WindowsFiltering = windowsServiceState("BFE")
+	flags, issue := sandboxieKernelFeatures(starter)
+	status.SandboxieDriverIssue = issue
+	status.SandboxieWFPReported = flags&sandboxieFeatureWFP != 0
+	status.SandboxieProxyReported = flags&sandboxieFeatureNetProxy != 0
+	status.SandboxieWFP = status.SandboxieWFPReported && status.WindowsFiltering == "running"
+	status.SandboxieInterception = status.SandboxieProxyReported && flags&sandboxieFeatureCertified != 0
 	status.SandboxieCanCreate = status.SandboxieService == "running" && sandboxieIni(starter) != ""
 	boxes, err := listSandboxes(starter)
 	if err != nil {

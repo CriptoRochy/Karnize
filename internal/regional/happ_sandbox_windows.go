@@ -18,9 +18,9 @@ import (
 )
 
 func nativeHappAvailable(starter string) bool {
-	flags, ok := sandboxieKernelFeatures(starter)
+	flags, issue := sandboxieKernelFeatures(starter)
 	required := uint32(sandboxieFeatureWFP | sandboxieFeatureNetProxy | sandboxieFeatureCertified)
-	return ok && flags&required == required && windowsServiceState("BFE") == "running"
+	return issue == "" && flags&required == required && windowsServiceState("BFE") == "running"
 }
 
 func (h *HappSandboxes) Launch(lifetime, request context.Context, target, proxy, expectedExit, blockedIPs string) (NativeResult, error) {
