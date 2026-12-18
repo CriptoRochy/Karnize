@@ -98,6 +98,13 @@ jobs:
               throw "Browser dependency or license missing: $dependency"
             }
           }
+          & ./scripts/Karnize-Regional-Acceptance.ps1 -InstallDirectory $target -OutputPath "$env:RUNNER_TEMP/regional-report.json"
+          $regional = Get-Content "$env:RUNNER_TEMP/regional-report.json" -Raw | ConvertFrom-Json
+          if ($regional.Schema -ne 2 -or
+              !($regional.Results | Where-Object { $_.Check -eq 'HappBrowser' -and $_.Status -eq 'NOT TESTED' -and $_.Source -eq 'Unexecuted' }) -or
+              !($regional.Results | Where-Object { $_.Check -eq 'RegionalLauncherInstalled' -and $_.Status -eq 'PASS' -and $_.Source -eq 'DependencyProbe' })) {
+            throw 'Unexpected regional acceptance report'
+          }
           $uninstaller = Start-Process "$target/unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($uninstaller.ExitCode -ne 0 -or (Test-Path "$target/Karnize-dev.exe")) { throw 'Uninstall smoke test failed' }
           foreach ($script in Get-ChildItem scripts -Filter '*.ps1') {
@@ -141,11 +148,6 @@ jobs:
           if ($report.Commit -ne $env:GITHUB_SHA -or $report.Mode -ne 'Diagnostics' -or
               !($report.Results | Where-Object { $_.Check -eq 'PacketAcceptance' -and $_.Status -eq 'NOT TESTED' })) {
             throw 'Unexpected Network Test report'
-          }
-          & ./dist/system-router/Karnize-Regional-Acceptance.ps1 -OutputPath "$env:RUNNER_TEMP/regional-report.json"
-          $regional = Get-Content "$env:RUNNER_TEMP/regional-report.json" -Raw | ConvertFrom-Json
-          if ($regional.Schema -ne 1 -or !($regional.Results | Where-Object { $_.Check -eq 'HappBrowser' -and $_.Status -eq 'NOT TESTED' })) {
-            throw 'Unexpected regional acceptance report'
           }
           $items = @(Get-ChildItem dist/Karnize-*-Setup-x64.exe, dist/Karnize-Recover.exe) +
                    @(Get-ChildItem dist/system-router -Recurse -File)

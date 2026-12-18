@@ -186,6 +186,15 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('#regional-city').fill('Торонто');
     await locate('#regional-city').press('Tab');
     assert.equal(await locate('[name=latitude]').inputValue(), '43.6532');
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    assert.equal(await locate('#regional-map-zoom').inputValue(), '1.5');
+    await locate('[data-map-pan]').check();
+    await locate('.regional-map').press('ArrowRight');
+    assert.equal(await locate('[name=longitude]').inputValue(), '-79.3832');
+    await locate('[data-map-center]').click();
+    await locate('[data-map-reset]').click();
+    assert.equal(await locate('#regional-map-zoom').inputValue(), '1');
+    assert.equal(await locate('[data-map-pan]').isChecked(), false);
     delaySave = true;
     await locate('[value=save]').click();
     try {

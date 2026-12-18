@@ -261,3 +261,6 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .regional-dialog h2 { margin: 0 0 .75rem; }
 .regional-dialog form { display: flex; flex-wrap: wrap; gap: .5rem; }
 .regional-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+
+.regional-map-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .5rem; }
+.regional-map-controls:has([data-map-pan]:checked) + .regional-map-viewport .regional-map { cursor: grab; }

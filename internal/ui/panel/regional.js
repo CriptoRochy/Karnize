@@ -72,6 +72,13 @@ function regional() {
         <label>${local("Поиск города или страны", "Find a city or country")} <input id="regional-city" list="regional-cities"></label>
         <datalist id="regional-cities">${regionalPlaces.flatMap(({preset, aliases}) => [preset, ...aliases.slice(0,2)]).map(city => `<option value="${city}"></option>`).join("")}</datalist>
         <label>${local("Масштаб", "Zoom")} <input id="regional-map-zoom" type="range" min="1" max="4" step=".5" value="1"></label>
+        <div class="regional-map-controls">
+          <button type="button" data-map-zoom="-1" aria-label="${local("Уменьшить масштаб", "Zoom out")}">−</button>
+          <button type="button" data-map-zoom="1" aria-label="${local("Увеличить масштаб", "Zoom in")}">+</button>
+          <button type="button" data-map-reset>${local("Сбросить масштаб", "Reset zoom")}</button>
+          <button type="button" data-map-center>${local("К выбранной точке", "Center on selected point")}</button>
+          <label><input type="checkbox" data-map-pan> ${local("Перемещение карты", "Pan map")}</label>
+        </div>
         <div class="regional-map-viewport">
           <button type="button" class="regional-map" aria-label="${local("Выбрать координаты. Используйте стрелки.", "Pick coordinates. Use the arrow keys.")}">
             <img src="regional-map.png" alt="" draggable="false"><span data-map-pin hidden></span>
@@ -99,6 +106,7 @@ function regional() {
     </form>
     <button type="button" id="regional-discard" disabled>${local("Отменить изменения", "Discard changes")}</button>
     <button type="button" id="regional-recover" hidden>${local("Восстановить из копии", "Restore backup")}</button>
+    <button type="button" id="regional-restore-draft" hidden>${local("Восстановить черновик удалённого профиля", "Restore draft of a removed profile")}</button>
     <button type="button" id="regional-reload" hidden>${local("Перечитать профили", "Reload profiles")}</button>
     <output role="status"></output>
   </section>`;
@@ -128,6 +136,8 @@ async function loadRegionalForm() {
   let revision = "";
   const recover = form.querySelector("#regional-recover");
   const reload = form.querySelector("#regional-reload");
+  const restoreDraft = form.querySelector("#regional-restore-draft");
+  let deletedDrafts = [];
   let baseline;
   const manager = form.querySelector("#regional-profiles");
   const picker = form.querySelector("#regional-active");
@@ -160,11 +170,15 @@ async function loadRegionalForm() {
     if (previous !== active) {
       fields.url.value = "";
       form.querySelector("#regional-city").value = "";
+      resetMap();
       native.elements.exe.value = "";
       native.elements.box.value = native.elements.box.defaultValue;
     }
     recover.hidden = reload.hidden = true;
     if (registry) {
+      const currentIDs = new Set(registry.items.map(p => p.id));
+      deletedDrafts = [...regionalDrafts.keys()].filter(id => !currentIDs.has(id));
+      restoreDraft.hidden = deletedDrafts.length === 0;
       const nameKey = p => p.name.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase();
       const names = new Map();
       const entries = registry.items.map(p => {
@@ -241,7 +255,8 @@ async function loadRegionalForm() {
     pending = true;
     if (mapPointer !== null && map.hasPointerCapture(mapPointer)) map.releasePointerCapture(mapPointer);
     mapPointer = null;
-    const controls = [...form.querySelectorAll("fieldset, #regional-profiles input, #regional-profiles select, #regional-profiles button, #regional-discard, #regional-recover, #regional-reload")];
+    panStart = null;
+    const controls = [...form.querySelectorAll("fieldset, #regional-profiles input, #regional-profiles select, #regional-profiles button, #regional-discard, #regional-recover, #regional-reload, #regional-restore-draft")];
     const states = controls.map(control => control.disabled);
     controls.forEach(control => { control.disabled = true; });
     return () => {
@@ -252,6 +267,9 @@ async function loadRegionalForm() {
   }
   const local = (ru, en) => S.lang === "en" ? en : ru;
   const map = form.querySelector(".regional-map");
+  const viewport = map.closest(".regional-map-viewport");
+  const zoom = form.querySelector("#regional-map-zoom");
+  const pan = form.querySelector("[data-map-pan]");
   const pin = map.querySelector("[data-map-pin]");
   const position = form.querySelector("[data-map-position]");
   function updatePin() {
@@ -264,6 +282,21 @@ async function loadRegionalForm() {
     position.textContent = pin.hidden ? "" : `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   }
   let mapPointer = null;
+  let panStart = null;
+  function setZoom(value, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+    const old = Number(zoom.value);
+    zoom.value = String(Math.max(1, Math.min(4, value)));
+    const scale = Number(zoom.value) / old;
+    const left = (viewport.scrollLeft + x) * scale - x;
+    const top = (viewport.scrollTop + y) * scale - y;
+    map.style.width = `${Number(zoom.value) * 100}%`;
+    viewport.scrollTo(left, top);
+  }
+  function resetMap() {
+    setZoom(1);
+    viewport.scrollTo(0, 0);
+    pan.checked = false;
+  }
   function selectPoint(lat,lon) {
     if (pending || !baseline || !form.isConnected) return;
     fields.location.checked = true;
@@ -282,22 +315,57 @@ async function loadRegionalForm() {
     if (pending || event.button !== 0 || !event.isPrimary) return;
     mapPointer = event.pointerId;
     map.setPointerCapture(event.pointerId);
-    pointerPoint(event);
+    if (pan.checked || event.shiftKey) {
+      panStart = {x:event.clientX, y:event.clientY, left:viewport.scrollLeft, top:viewport.scrollTop};
+    } else {
+      pointerPoint(event);
+    }
   });
   map.addEventListener("pointermove",event => {
-    if (map.hasPointerCapture(event.pointerId)) pointerPoint(event);
+    if (pending || !map.hasPointerCapture(event.pointerId)) return;
+    if (panStart) {
+      viewport.scrollTo(panStart.left + panStart.x - event.clientX, panStart.top + panStart.y - event.clientY);
+    } else {
+      pointerPoint(event);
+    }
   });
   map.addEventListener("lostpointercapture", event => {
-    if (mapPointer === event.pointerId) mapPointer = null;
+    if (mapPointer === event.pointerId) {
+      mapPointer = null;
+      panStart = null;
+    }
   });
   map.addEventListener("keydown",event => {
     const delta = {ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[event.key];
     if (!delta) return;
     event.preventDefault();
-    selectPoint((fields.latitude.valueAsNumber || 0)+delta[0],(fields.longitude.valueAsNumber || 0)+delta[1]);
+    if (pending) return;
+    if (pan.checked || event.shiftKey) {
+      viewport.scrollBy(delta[1] * 40, -delta[0] * 40);
+    } else {
+      selectPoint((fields.latitude.valueAsNumber || 0)+delta[0],(fields.longitude.valueAsNumber || 0)+delta[1]);
+    }
   });
-  form.querySelector("#regional-map-zoom").addEventListener("input",event => {
-    map.style.width = `${Number(event.target.value)*100}%`;
+  zoom.addEventListener("input", () => {
+    if (!pending) map.style.width = `${Number(zoom.value) * 100}%`;
+  });
+  for (const button of form.querySelectorAll("[data-map-zoom]")) {
+    button.addEventListener("click", () => {
+      if (!pending) setZoom(Number(zoom.value) + Number(button.dataset.mapZoom) / 2);
+    });
+  }
+  viewport.addEventListener("wheel", event => {
+    if (pending || !event.altKey || !event.deltaY) return;
+    event.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    setZoom(Number(zoom.value) - Math.sign(event.deltaY) / 2, event.clientX - rect.left, event.clientY - rect.top);
+  }, {passive:false});
+  form.querySelector("[data-map-reset]").addEventListener("click", () => {
+    if (!pending) resetMap();
+  });
+  form.querySelector("[data-map-center]").addEventListener("click", () => {
+    if (pending || pin.hidden) return;
+    viewport.scrollTo(pin.offsetLeft - viewport.clientWidth / 2, pin.offsetTop - viewport.clientHeight / 2);
   });
   form.querySelector("#regional-city").addEventListener("change",event => {
     if (pending) return;
@@ -403,6 +471,28 @@ async function loadRegionalForm() {
   name.addEventListener("input", changes);
   recover.addEventListener("click", () => manage({action:"recover"}));
   reload.addEventListener("click", () => loadData(true));
+  restoreDraft.addEventListener("click", async () => {
+    if (pending || !deletedDrafts.length) return;
+    const id = deletedDrafts[0];
+    const draft = regionalDrafts.get(id);
+    if (!draft) return;
+    if (draft.profile.location && !Object.values(draft.profile.location).every(Number.isFinite)) {
+      output.textContent = local("В черновике не заполнены координаты. Восстановите профиль без геолокации?",
+        "The draft has incomplete coordinates. Restore it without geolocation?");
+      if (!confirm(output.textContent)) return;
+    }
+    const title = prompt(local("Имя нового профиля для черновика", "New profile name for the draft"), draft.name);
+    if (!title?.trim()) return;
+    const profile = {...draft.profile};
+    if (profile.location && !Object.values(profile.location).every(Number.isFinite)) profile.location = null;
+    const unlock = lockControls();
+    try {
+      const data = await profileAction({action:"create", name:title, profile});
+      regionalDrafts.delete(id);
+      if (form.isConnected) accept(data);
+    } catch (error) { output.textContent = error.message; }
+    finally { unlock(); }
+  });
   form.querySelector('[data-profile="duplicate"]').addEventListener("click", () => {
     const title = prompt(local("Имя копии настроек", "Name of the settings copy"));
     if (title?.trim()) manage({action:"duplicate", name:title, profile:baseline.profile});
@@ -560,6 +650,7 @@ async function loadRegionalForm() {
       const data = await response.json();
       if (!form.isConnected) return;
       if (data.error) {
+        restoreDraft.hidden = true;
         damaged = true;
         manager.hidden = true;
         recover.hidden = false;
@@ -570,6 +661,7 @@ async function loadRegionalForm() {
       loaded = true;
     } catch (error) {
       output.textContent = error.message;
+      reload.hidden = false;
     } finally {
       unlock();
       if (loaded || damaged) webBox.disabled = damaged;
