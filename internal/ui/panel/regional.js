@@ -643,10 +643,18 @@ async function loadRegionalForm() {
       const unreported = local("драйвер не сообщает о поддержке", "driver does not report support");
       const unknown = local("состояние неизвестно", "status unknown");
       const driverIssue = driverIssues[status.sandboxieDriverIssue] || (status.sandboxieFound && !status.sandboxieDriverIssue ? "" : unknown);
+      const wfpSetting = {
+        disabled: local("выключено в Sandboxie Plus. Включите ограничение сети через WFP в глобальных настройках Sandboxie",
+          "disabled in Sandboxie Plus. Enable Windows Filtering Platform in Sandboxie global settings"),
+        enabled: local("включено в настройках, но драйвер ещё не подтвердил WFP. Проверьте драйвер в Sandboxie Plus и повторите проверку",
+          "enabled in settings, but the driver has not reported WFP. Check the driver in Sandboxie Plus and retry"),
+      };
       const wfp = sandboxWFPAvailable ? available : driverIssue || (status.sandboxieWFPReported
-        ? local("проверьте службу BFE", "check the BFE service") : unreported);
+        ? local("проверьте службу BFE", "check the BFE service") : wfpSetting[status.sandboxieWFPSetting] || unreported);
       const interception = status.sandboxieInterception ? available : driverIssue || (status.sandboxieProxyReported
-        ? local("драйвер не подтвердил сертификат", "driver did not confirm the certificate") : unreported);
+        ? local("драйвер не подтвердил сертификат", "driver did not confirm the certificate")
+        : local("драйвер не сообщил о возможности Net Proxy. Проверьте сертификат и доступные функции в Sandboxie Plus",
+          "the driver did not report Net Proxy. Check the certificate and available features in Sandboxie Plus"));
       for (const [label, value] of [
         ["Sandboxie Start.exe", status.sandboxieFound],
         [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || unknown],
@@ -710,10 +718,17 @@ async function loadRegionalForm() {
       for (const candidate of result.candidates) {
         setupUI.candidates.add(new Option(`${candidate.endpoint} · ${candidate.process}`, candidate.endpoint));
       }
-      setupUI.message.textContent = setupUI.candidates.options.length
-        ? local("Выберите найденный адрес, затем проверьте выходной IP.", "Choose a detected endpoint, then verify its exit IP.")
-        : local("Локальный SOCKS5 не найден. Подключите Happ в режиме с локальным прокси. Если адрес указан в Happ, введите его и нажмите «Проверить».",
-          "No local SOCKS5 endpoint was found. Connect Happ in a mode with a local proxy. If Happ displays an endpoint, enter it and select Verify.");
+      if (setupUI.candidates.options.length) {
+        setupUI.message.textContent = local("Выберите найденный адрес, затем проверьте выходной IP.", "Choose a detected endpoint, then verify its exit IP.");
+      } else {
+        const reason = result.scanIncomplete ? local("Проверка портов завершилась не полностью.", "The port scan was incomplete.")
+          : result.loopbackDetected ? local("Найден локальный порт Happ. Проверка SOCKS5 без пароля не прошла.", "A Happ listener was found. Unauthenticated SOCKS5 did not verify.")
+          : result.processDetected ? local("Процесс Happ обнаружен. Связанный локальный TCP-порт не найден.", "A Happ process was found. No associated local TCP listener was detected.")
+          : local("Процесс Happ не обнаружен.", "No Happ process was detected.");
+        setupUI.message.textContent = reason + " " + local(
+          "Подключите Happ в режиме с локальным прокси. Если Happ показывает адрес, введите его и нажмите «Проверить».",
+          "Connect Happ in a mode with a local proxy. If Happ displays an endpoint, enter it and select Verify.");
+      }
     } catch (error) {
       setupUI.message.textContent = setupError(error);
     } finally { setupBusy = false; updateSetupControls(); }

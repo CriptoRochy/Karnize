@@ -1,10 +1,12 @@
 package regional
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -75,7 +77,20 @@ func sandboxieSetup() SetupStatus {
 	status.SandboxieProxyReported = flags&sandboxieFeatureNetProxy != 0
 	status.SandboxieWFP = status.SandboxieWFPReported && status.WindowsFiltering == "running"
 	status.SandboxieInterception = status.SandboxieProxyReported && flags&sandboxieFeatureCertified != 0
-	status.SandboxieCanCreate = status.SandboxieService == "running" && sandboxieIni(starter) != ""
+	ini := sandboxieIni(starter)
+	status.SandboxieCanCreate = status.SandboxieService == "running" && ini != ""
+	if status.SandboxieCanCreate && issue == "" && !status.SandboxieWFPReported {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if output, err := sandboxIniCommand(ini)(ctx, "query", "GlobalSettings", "NetworkEnableWFP"); err == nil {
+			switch strings.ToLower(strings.TrimSpace(string(output))) {
+			case "y":
+				status.SandboxieWFPSetting = "enabled"
+			case "", "n":
+				status.SandboxieWFPSetting = "disabled"
+			}
+		}
+	}
 	boxes, err := listSandboxes(starter)
 	if err != nil {
 		status.SandboxieError = err.Error()

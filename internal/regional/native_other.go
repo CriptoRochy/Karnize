@@ -36,6 +36,6 @@ func (*HappSandboxes) Launch(context.Context, context.Context, string, string, s
 	return NativeResult{}, ErrSandboxHappFeatures
 }
 
-func DiscoverHappProxy(context.Context) ([]HappCandidate, error) {
-	return nil, errors.New("Happ discovery requires Windows")
+func DiscoverHappProxy(context.Context) (HappDiscovery, error) {
+	return HappDiscovery{}, errors.New("Happ discovery requires Windows")
 }

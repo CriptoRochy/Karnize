@@ -12,6 +12,7 @@ type SetupStatus struct {
 	WindowsFiltering       string   `json:"windowsFiltering,omitempty"`
 	SandboxieDriverIssue   string   `json:"sandboxieDriverIssue,omitempty"`
 	SandboxieWFPReported   bool     `json:"sandboxieWFPReported"`
+	SandboxieWFPSetting    string   `json:"sandboxieWFPSetting,omitempty"`
 	SandboxieProxyReported bool     `json:"sandboxieProxyReported"`
 	SandboxieCanCreate     bool     `json:"sandboxieCanCreate"`
 	SandboxieFound         bool     `json:"sandboxieFound"`

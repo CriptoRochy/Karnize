@@ -64,12 +64,12 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	case "setup_discover_happ":
 		scan, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		candidates, err := regional.DiscoverHappProxy(scan)
+		result, err := regional.DiscoverHappProxy(scan)
 		if err != nil {
 			respondError(http.StatusServiceUnavailable, "happ_discovery_unavailable")
 			return
 		}
-		writeJSON(w, map[string]any{"candidates": candidates})
+		writeJSON(w, result)
 		return
 	case "setup_create_sandbox":
 		name := strings.TrimSpace(action.Box)

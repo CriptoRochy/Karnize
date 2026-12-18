@@ -148,6 +148,7 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     let release;
     let delaySave = false;
     let happSessions = [];
+    let proxySearches = 0;
     const applications = [
       { id: 'demo', name: 'Demo', path: 'C:\\Apps\\Demo.exe', box: 'DemoBox', expectedExit: '8.8.8.8', blockedIPs: '1.1.1.0/24' },
       { id: 'other', name: 'Other', path: 'C:\\Apps\\Other.exe', box: 'OtherBox' },
@@ -218,6 +219,9 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
           return route.fulfill({ json: { box: body.box } });
         }
         if (body.action === 'setup_discover_happ') {
+          if (proxySearches++ === 0) {
+            return route.fulfill({ json: { candidates: [], processDetected: true, loopbackDetected: false } });
+          }
           return route.fulfill({ json: { candidates: [{ endpoint: 'socks5://[::1]:10819', process: 'Happ.exe' }] } });
         }
         if (['setup_probe', 'setup_apply'].includes(body.action)) {
@@ -314,6 +318,9 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     assert.equal(await locate('[data-setup-apply]').isDisabled(), true);
     await page.getByText('Windows filtering service (BFE) · running', { exact: true }).waitFor();
     await page.getByText('Sandboxie SOCKS5 interception · driver did not confirm the certificate', { exact: true }).waitFor();
+    await locate('[data-setup-discover]').click();
+    await page.getByText('A Happ process was found. No associated local TCP listener was detected.', { exact: false }).waitFor();
+    assert.equal(await locate('[data-setup-apply]').isDisabled(), true);
     await locate('[data-setup-discover]').click();
     await page.getByText('Choose a detected endpoint, then verify its exit IP.', { exact: true }).waitFor();
     assert.equal(await locate('[data-setup-proxy]').inputValue(), 'socks5://127.0.0.1:10808');

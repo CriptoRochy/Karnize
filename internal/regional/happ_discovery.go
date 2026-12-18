@@ -18,6 +18,13 @@ type HappCandidate struct {
 	Process  string `json:"process"`
 }
 
+type HappDiscovery struct {
+	Candidates       []HappCandidate `json:"candidates"`
+	ProcessDetected  bool            `json:"processDetected"`
+	LoopbackDetected bool            `json:"loopbackDetected"`
+	ScanIncomplete   bool            `json:"scanIncomplete"`
+}
+
 type localTCPListener struct {
 	address netip.AddrPort
 	pid     uint32
