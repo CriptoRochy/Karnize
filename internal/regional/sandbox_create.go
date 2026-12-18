@@ -66,28 +66,19 @@ func verifySandboxOffline(ctx context.Context, name string, run sandboxCommand) 
 	return nil
 }
 
-func createSandboxSection(ctx context.Context, name string, run sandboxCommand) error {
-	return provisionSandbox(ctx, name, false, run, nil)
-}
-
 func provisionSandbox(ctx context.Context, name string, offline bool, run sandboxCommand, verifyEffective func() error) error {
-	var settings []sandboxSetting
-	if offline {
-		settings = sandboxOfflineSettings
+	if !offline {
+		return provisionSandboxSettings(ctx, name, nil, run, nil)
 	}
-	if offline {
-		check := verifyEffective
-		verifyEffective = func() error {
-			if err := verifySandboxOffline(ctx, name, run); err != nil {
-				return err
-			}
-			if check != nil {
-				return check()
-			}
-			return nil
+	return provisionSandboxSettings(ctx, name, sandboxOfflineSettings, run, func() error {
+		if err := verifySandboxOffline(ctx, name, run); err != nil {
+			return err
 		}
-	}
-	return provisionSandboxSettings(ctx, name, settings, run, verifyEffective)
+		if verifyEffective != nil {
+			return verifyEffective()
+		}
+		return nil
+	})
 }
 
 func provisionSandboxSettings(ctx context.Context, name string, settings []sandboxSetting, run sandboxCommand, verifyEffective func() error) error {

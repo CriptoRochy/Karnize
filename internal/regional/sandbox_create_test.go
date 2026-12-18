@@ -26,7 +26,7 @@ func TestCreateSandboxSectionChecksPostcondition(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			wrote := false
-			err := createSandboxSection(ctx, "Karnize_NL", func(_ context.Context, args ...string) ([]byte, error) {
+			err := provisionSandbox(ctx, "Karnize_NL", false, func(_ context.Context, args ...string) ([]byte, error) {
 				switch {
 				case slices.Equal(args, []string{"query", "*"}):
 					return []byte(tt.all), nil
@@ -44,6 +44,9 @@ func TestCreateSandboxSectionChecksPostcondition(t *testing.T) {
 					t.Fatalf("unexpected command: %v", args)
 					return nil, nil
 				}
+			}, func() error {
+				t.Error("standard sandbox called the offline verifier")
+				return ErrSandboxOffline
 			})
 			if !errors.Is(err, tt.wantError) || wrote != tt.wantWrite {
 				t.Fatalf("result = %v, write = %t", err, wrote)
