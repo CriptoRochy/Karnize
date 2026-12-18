@@ -3,6 +3,7 @@ package regional
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -62,7 +63,13 @@ func (rules blockedDestinations) permits(ip netip.Addr) bool {
 
 type proxyConnection func(context.Context, net.Conn) (upstream net.Conn, ready func() error, err error)
 
+type socksCredentials struct{ login, password string }
+
 func filteredSOCKSConnection(upstream string, rules blockedDestinations) (proxyConnection, error) {
+	return makeSOCKSConnection(upstream, rules, nil)
+}
+
+func makeSOCKSConnection(upstream string, rules blockedDestinations, credentials *socksCredentials) (proxyConnection, error) {
 	dialer, err := proxy.SOCKS5("tcp", upstream, nil, &net.Dialer{Timeout: webProbeTimeout})
 	if err != nil {
 		return nil, err
@@ -71,10 +78,14 @@ func filteredSOCKSConnection(upstream string, rules blockedDestinations) (proxyC
 	if !ok {
 		return nil, errors.New("SOCKS5 connection cancellation is unavailable")
 	}
-	return socksPolicyConnection(rules, dialContext.DialContext, proxyDNS(dialContext.DialContext)), nil
+	return socksPolicyConnectionWithAuth(rules, dialContext.DialContext, proxyDNS(dialContext.DialContext), credentials), nil
 }
 
 func socksPolicyConnection(rules blockedDestinations, dial proxyDial, resolve func(context.Context, string) ([]netip.Addr, error)) proxyConnection {
+	return socksPolicyConnectionWithAuth(rules, dial, resolve, nil)
+}
+
+func socksPolicyConnectionWithAuth(rules blockedDestinations, dial proxyDial, resolve func(context.Context, string) ([]netip.Addr, error), credentials *socksCredentials) proxyConnection {
 	return func(ctx context.Context, client net.Conn) (net.Conn, func() error, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*webProbeTimeout)
 		defer cancel()
@@ -82,7 +93,7 @@ func socksPolicyConnection(rules blockedDestinations, dial proxyDial, resolve fu
 		if err := client.SetDeadline(deadline); err != nil {
 			return nil, nil, err
 		}
-		host, port, err := readSOCKSRequest(client)
+		host, port, err := readSOCKSRequest(client, credentials)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -118,7 +129,7 @@ func socksPolicyConnection(rules blockedDestinations, dial proxyDial, resolve fu
 	}
 }
 
-func readSOCKSRequest(conn net.Conn) (string, uint16, error) {
+func readSOCKSRequest(conn net.Conn, credentials *socksCredentials) (string, uint16, error) {
 	var header [4]byte
 	if _, err := io.ReadFull(conn, header[:2]); err != nil {
 		return "", 0, err
@@ -130,12 +141,21 @@ func readSOCKSRequest(conn net.Conn) (string, uint16, error) {
 	if _, err := io.ReadFull(conn, methods[:header[1]]); err != nil {
 		return "", 0, err
 	}
-	if !bytes.Contains(methods[:header[1]], []byte{0}) {
-		conn.Write([]byte{5, 255})
-		return "", 0, errors.New("SOCKS5 no-authentication method was not offered")
+	method := byte(0)
+	if credentials != nil {
+		method = 2
 	}
-	if _, err := conn.Write([]byte{5, 0}); err != nil {
+	if !bytes.Contains(methods[:header[1]], []byte{method}) {
+		conn.Write([]byte{5, 255})
+		return "", 0, errors.New("required SOCKS5 authentication method was not offered")
+	}
+	if _, err := conn.Write([]byte{5, method}); err != nil {
 		return "", 0, err
+	}
+	if credentials != nil {
+		if err := authenticateSOCKS(conn, *credentials); err != nil {
+			return "", 0, err
+		}
 	}
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
 		return "", 0, err
@@ -183,5 +203,36 @@ func readSOCKSRequest(conn net.Conn) (string, uint16, error) {
 
 func writeSOCKSReply(conn net.Conn, status byte) error {
 	_, err := conn.Write([]byte{5, status, 0, 1, 0, 0, 0, 0, 0, 0})
+	return err
+}
+
+func authenticateSOCKS(conn net.Conn, credentials socksCredentials) error {
+	var header [2]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		return err
+	}
+	if header[0] != 1 || header[1] == 0 {
+		conn.Write([]byte{1, 1})
+		return errors.New("invalid SOCKS5 credential header")
+	}
+	var username, password [255]byte
+	login := username[:header[1]]
+	if _, err := io.ReadFull(conn, login); err != nil {
+		return err
+	}
+	if _, err := io.ReadFull(conn, header[:1]); err != nil {
+		return err
+	}
+	pass := password[:header[0]]
+	if _, err := io.ReadFull(conn, pass); err != nil {
+		return err
+	}
+	match := subtle.ConstantTimeCompare(login, []byte(credentials.login)) &
+		subtle.ConstantTimeCompare(pass, []byte(credentials.password))
+	if match != 1 {
+		conn.Write([]byte{1, 1})
+		return errors.New("invalid SOCKS5 credentials")
+	}
+	_, err := conn.Write([]byte{1, 0})
 	return err
 }

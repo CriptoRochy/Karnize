@@ -31,3 +31,7 @@ func ReadSandboxSnapshot(context.Context, string) (SandboxSnapshot, error) {
 func ConfirmedOfflineLaunch(context.Context, string, string) (NativeResult, error) {
 	return NativeResult{}, ErrSandboxWFP
 }
+
+func (*HappSandboxes) Launch(context.Context, context.Context, string, string, string, string) (NativeResult, error) {
+	return NativeResult{}, ErrSandboxHappFeatures
+}

@@ -182,7 +182,17 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		snapshot, err = regional.ReadSandboxSnapshot(r.Context(), strings.TrimSpace(action.Box))
 		if err == nil {
 			s.launches.Annotate(&snapshot)
+			snapshot.Network = s.happSandboxes.NetworkStatus(snapshot.Box)
 			writeJSON(w, snapshot)
+			return
+		}
+	case "native_happ":
+		var result regional.NativeResult
+		result, err = s.happSandboxes.Launch(ctx, r.Context(), target, s.G.HappProxy(),
+			strings.TrimSpace(action.ExpectedExit), action.BlockedIPs)
+		if err == nil {
+			s.launches.Record(result)
+			writeJSON(w, map[string]any{"native": result, "happSandbox": true})
 			return
 		}
 	case "native":

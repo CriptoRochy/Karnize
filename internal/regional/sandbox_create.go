@@ -47,7 +47,9 @@ func hasSandboxName(names []byte, name string) bool {
 	return false
 }
 
-var sandboxOfflineSettings = [...]struct{ key, value string }{
+type sandboxSetting struct{ key, value string }
+
+var sandboxOfflineSettings = []sandboxSetting{
 	{"AllowNetworkAccess", "n"},
 	{"BlockNetworkFiles", "y"},
 	{"NoSecurityIsolation", "n"},
@@ -69,6 +71,26 @@ func createSandboxSection(ctx context.Context, name string, run sandboxCommand) 
 }
 
 func provisionSandbox(ctx context.Context, name string, offline bool, run sandboxCommand, verifyEffective func() error) error {
+	var settings []sandboxSetting
+	if offline {
+		settings = sandboxOfflineSettings
+	}
+	if offline {
+		check := verifyEffective
+		verifyEffective = func() error {
+			if err := verifySandboxOffline(ctx, name, run); err != nil {
+				return err
+			}
+			if check != nil {
+				return check()
+			}
+			return nil
+		}
+	}
+	return provisionSandboxSettings(ctx, name, settings, run, verifyEffective)
+}
+
+func provisionSandboxSettings(ctx context.Context, name string, settings []sandboxSetting, run sandboxCommand, verifyEffective func() error) error {
 	if !validNewSandboxName(name) {
 		return ErrSandboxName
 	}
@@ -81,17 +103,17 @@ func provisionSandbox(ctx context.Context, name string, offline bool, run sandbo
 	}
 	// The driver query above includes disabled sandboxes. Also check the
 	// requested section directly before writing.
-	settings, err := run(ctx, "query", name)
+	existingSettings, err := run(ctx, "query", name)
 	if err != nil {
 		return ErrSandboxQuery
 	}
-	if strings.TrimSpace(string(settings)) != "" {
+	if strings.TrimSpace(string(existingSettings)) != "" {
 		return ErrSandboxExists
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if offline {
+	if len(settings) != 0 {
 		// Keep the new section disabled until all restrictions can be read back.
 		if _, err := run(ctx, "append", name, "Enabled", "n"); err != nil {
 			return ErrSandboxWrite
@@ -100,13 +122,10 @@ func provisionSandbox(ctx context.Context, name string, offline bool, run sandbo
 		if err != nil || !strings.EqualFold(strings.TrimSpace(string(enabled)), "n") {
 			return ErrSandboxOffline
 		}
-		for _, setting := range sandboxOfflineSettings {
+		for _, setting := range settings {
 			if _, err := run(ctx, "append", name, setting.key, setting.value); err != nil {
 				return ErrSandboxWrite
 			}
-		}
-		if err := verifySandboxOffline(ctx, name, run); err != nil {
-			return err
 		}
 		if verifyEffective != nil {
 			if err := verifyEffective(); err != nil {
@@ -122,8 +141,8 @@ func provisionSandbox(ctx context.Context, name string, offline bool, run sandbo
 	for i := 0; i < 4; i++ {
 		boxes, err := run(ctx, "query", "/boxes", "*")
 		if err == nil && hasSandboxName(boxes, name) {
-			if offline {
-				return verifySandboxOffline(ctx, name, run)
+			if verifyEffective != nil {
+				return verifyEffective()
 			}
 			return nil
 		}

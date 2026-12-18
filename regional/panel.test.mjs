@@ -126,7 +126,7 @@ test('profile switching isolates launch fields and locks edits until a save comp
     while (!saving) await new Promise(resolve=>setTimeout(resolve,10));
     saving();
     await page.getByText('Регион сохранён.').waitFor();
-    await page.locator('summary').click();
+    await page.locator('#regional-web summary').click();
     await page.locator('.regional-map').press('ArrowUp');
     assert.equal(await page.locator('[name=latitude]').inputValue(),'1.00000');
     damaged=true;
@@ -159,6 +159,13 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         const body = route.request().postDataJSON();
         if (body.action === 'applications') return route.fulfill({ json: { applications: [] } });
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
+        if (body.action === 'native_happ') {
+          assert.equal(body.target, 'C:\\Apps\\Demo.exe');
+          assert.equal(body.expected_exit, '8.8.8.8');
+          assert.equal(body.blocked_ips, '1.1.1.0/24');
+          assert.equal('box' in body, false);
+          return route.fulfill({ json: { happSandbox: true, native: { box: 'KarnizeH_123', pid: 1234, status: 'confirmed' } } });
+        }
         if (body.action === 'sandbox_processes') {
           assert.equal(body.box, 'Karnize_NL');
           return route.fulfill({ json: { box: body.box, checkedAt: '2026-01-02T03:04:05Z', processes: [
@@ -223,7 +230,7 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     assert.equal(downloaded, false);
 
     await locate('[name=timezone]').fill('America/Toronto');
-    await locate('summary').click();
+    await locate('#regional-web summary').click();
     await locate('#regional-city').fill('Торонто');
     await locate('#regional-city').press('Tab');
     assert.equal(await locate('[name=latitude]').inputValue(), '43.6532');
@@ -278,5 +285,12 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('[name=box]').fill('OtherBox');
     assert.equal(await locate('#regional-process-snapshot').isHidden(), true);
     assert.equal(await locate('[name=windows_network]').isChecked(), false);
+    await locate('[name=exe]').fill('C:\\Apps\\Demo.exe');
+    await locate('.regional-happ-native summary').click();
+    await locate('[name=native_expected_exit]').fill('8.8.8.8');
+    await locate('[name=native_blocked_ips]').fill('1.1.1.0/24');
+    await locate('[value=native_happ]').click();
+    await page.getByText('Dedicated Happ sandbox created · KarnizeH_123 · PID 1234', { exact: true }).waitFor();
+    assert.equal(await locate('[name=box]').inputValue(), 'KarnizeH_123');
   } finally { await b.close(); }
 });

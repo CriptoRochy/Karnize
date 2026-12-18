@@ -309,3 +309,5 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .regional-process-snapshot ul { list-style: none; padding: 0; margin: 0; }
 .regional-process-snapshot li { display: flex; flex-wrap: wrap; gap: .3rem .8rem; padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .regional-process-snapshot li span { color: var(--muted); font-size: .9em; }
+
+.regional-happ-native label { margin-block: .6rem; }

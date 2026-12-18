@@ -27,13 +27,14 @@ var panelFiles embed.FS
 // and every request needs the random token from panel.json (readable by the user
 // only), so neither another site in a browser nor another user can reach it.
 type Server struct {
-	CheckHapp func()
-	traffic   trafficMonitor
-	browser   regional.Browser
-	launches  regional.LaunchObservations
-	G         *guard.Guard
-	Stats     *app.Stats
-	Version   string
+	CheckHapp     func()
+	traffic       trafficMonitor
+	browser       regional.Browser
+	launches      regional.LaunchObservations
+	happSandboxes regional.HappSandboxes
+	G             *guard.Guard
+	Stats         *app.Stats
+	Version       string
 	// Optional hooks the tray provides.
 	UpdateAvailable func() string
 	InstallUpdate   func()

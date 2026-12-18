@@ -153,7 +153,7 @@ function regional() {
         <button type="button" id="regional-browse">${local("Выбрать EXE…", "Choose EXE…")}</button>
         <button type="button" id="regional-list-boxes">${local("Найти песочницы", "Find sandboxes")}</button>
       </div>
-      <p class="regional-network-notice">${local("Защищённый маршрут для EXE недоступен. При запуске через сеть Windows обрыв Happ может оставить приложению прямой доступ в интернет.", "A protected EXE route is unavailable. With Windows networking, the app may reach the internet directly when Happ disconnects.")}</p>
+      <p class="regional-network-notice">${local("При запуске через сеть Windows обрыв Happ может оставить приложению прямой доступ в интернет.", "With Windows networking, the app may reach the internet directly when Happ disconnects.")}</p>
       <label class="regional-network-choice"><input type="checkbox" name="windows_network">
         ${local("Разрешить этому запуску использовать сеть Windows", "Allow Windows networking for this launch")}
       </label>
@@ -162,6 +162,14 @@ function regional() {
         <button type="submit" name="action" value="native_offline" formnovalidate>${local("Запустить без сети", "Launch offline")}</button>
         <button type="button" id="regional-sandbox-processes">${local("Проверить процессы песочницы", "Check sandbox processes")}</button>
       </div>
+      <details class="regional-happ-native">
+        <summary>${local("Запуск EXE через Happ SOCKS5 · экспериментально", "Run EXE through Happ SOCKS5 · experimental")}</summary>
+        <p class="meta">${local("Создаёт новую песочницу для этого запуска. Нужны WFP и перехват прокси в Sandboxie Plus.",
+          "Creates a new sandbox for this launch. Requires Sandboxie Plus WFP and proxy interception.")}</p>
+        <label>${local("Разрешённый выходной IP", "Allowed exit IP")} <input name="native_expected_exit" maxlength="64" placeholder="IPv4 / IPv6"></label>
+        <label>${local("Запрещённые IP назначения", "Blocked destination IPs")} <input name="native_blocked_ips" maxlength="4096" placeholder="IPv4, IPv6, CIDR"></label>
+        <button type="submit" name="action" value="native_happ" formnovalidate>${local("Создать песочницу и запустить", "Create sandbox and launch")}</button>
+      </details>
       <div id="regional-process-snapshot" class="regional-process-snapshot" hidden>
         <p data-process-summary role="status"></p>
         <ul data-process-list></ul>
@@ -241,6 +249,8 @@ async function loadRegionalForm() {
       fields.url.value = "";
       fields.expected_exit.value = "";
       fields.blocked_ips.value = "";
+      native.elements.native_expected_exit.value = "";
+      native.elements.native_blocked_ips.value = "";
       form.querySelector("#regional-city").value = "";
       resetMap();
       form.querySelector("#regional-applications").value = "";
@@ -755,9 +765,14 @@ async function loadRegionalForm() {
       if (!form.isConnected) return;
       const checkedAt = new Date(snapshot.checkedAt).toLocaleTimeString();
       const count = snapshot.processes.length;
+      const network = snapshot.network === "allowed"
+        ? local("Happ · IP подтверждён", "Happ · exit IP verified")
+        : snapshot.network === "blocked"
+          ? local("Happ · прокси заблокирован", "Happ · proxy blocked") : "";
       processSummary.textContent = count
         ? `${snapshot.box} · ${local("Процессов на момент проверки", "Processes at check time")} ${count} · ${checkedAt}`
         : `${snapshot.box} · ${local("Запущенных процессов нет", "No running processes")} · ${checkedAt}`;
+      if (network) processSummary.textContent += ` · ${network}`;
       for (const process of snapshot.processes) {
         const row = document.createElement("li");
         const identity = document.createElement("strong");
@@ -945,7 +960,16 @@ async function loadRegionalForm() {
     const action = event.submitter?.value;
     if (!action || pending) return;
     const payload = { action };
-    if (action === "native" || action === "native_offline") {
+    if (action === "native_happ") {
+      payload.target = native.elements.exe.value.trim();
+      payload.expected_exit = native.elements.native_expected_exit.value.trim();
+      payload.blocked_ips = native.elements.native_blocked_ips.value.trim();
+      if (!payload.target || !payload.expected_exit) {
+        output.textContent = local("Для запуска через Happ укажите EXE и разрешённый выходной IP.",
+          "Enter an EXE and an allowed exit IP to launch through Happ.");
+        return;
+      }
+    } else if (action === "native" || action === "native_offline") {
       if (action === "native" && !native.elements.windows_network.checked) {
         output.textContent = local("Запуск остановлен. Защищённый маршрут для EXE недоступен.",
           "Launch blocked. A protected EXE route is unavailable.");
@@ -1005,12 +1029,31 @@ async function loadRegionalForm() {
           ? `${local("Ошибка загрузки страницы", "Page returned an error")} · HTTP ${result.httpStatus}. ${observed}`
           : [0, 204, 205].includes(result.httpStatus)
             ? `${local("Страница без содержимого", "Page did not return content")}. ${observed}` : observed;
+      } else if (result.happSandbox) {
+        const created = result.native.box;
+        native.elements.box.value = created;
+        form.querySelector("#regional-process-snapshot").hidden = true;
+        const details = result.native.status === "confirmed" ? ` · PID ${result.native.pid}` :
+          ` · ${local("процесс пока не подтверждён", "process not yet confirmed")}`;
+        output.textContent = `${local("Создана отдельная песочница Happ", "Dedicated Happ sandbox created")} · ${created}${details}`;
       } else if (result.native?.status === "confirmed") {
         output.textContent = `${local("Новый процесс найден в песочнице", "New process found in sandbox")} · ${result.native.box} · PID ${result.native.pid}`;
       } else {
         output.textContent = local("Sandboxie приняла запрос на запуск. Изоляция не подтверждена.", "Sandboxie accepted the launch request. Isolation remains unverified.");
       }
     } catch (error) {
+      if (action === "native_happ") {
+        const errors = {
+          native_happ_features_unavailable: local("Нужны активная фильтрация WFP и функция SOCKS5 в Sandboxie Plus.",
+            "Sandboxie Plus WFP and SOCKS5 interception must be available."),
+          native_happ_socks_required: local("Укажите прокси Happ SOCKS5 в настройках.", "Configure a Happ SOCKS5 endpoint in Settings."),
+          native_happ_policy_unverified: local("Не удалось подтвердить ограничения песочницы. Запуск остановлен.",
+            "Sandbox restrictions could not be verified. Launch stopped."),
+          native_happ_session_limit: local("Открыто восемь песочниц Happ. Закройте одну из них.", "Eight Happ sandboxes are active. Close one first."),
+        };
+        output.textContent = errors[error.message] || error.message;
+        return;
+      }
       output.textContent = action === "native_offline"
         ? (["sandbox_wfp_unavailable", "sandbox_offline_unverified"].includes(error.message) ? setupError(error) : error.message)
         : error.message;

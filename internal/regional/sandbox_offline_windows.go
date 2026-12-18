@@ -13,9 +13,10 @@ import (
 // Sandboxie driver protocol API_QUERY_DRIVER_INFO, class 0, as defined in
 // Sandboxie/core/drv/api_defs.h and used by Sandboxie Plus GetFeatureFlags.
 const (
-	sandboxieQueryDriverInfo = 0x12340044
-	sandboxieFeatureWFP      = 0x01
-	sandboxieFeatureNetProxy = 0x100
+	sandboxieQueryDriverInfo  = 0x12340044
+	sandboxieFeatureWFP       = 0x01
+	sandboxieFeatureNetProxy  = 0x100
+	sandboxieFeatureCertified = 0x80000000
 )
 
 func sandboxieKernelFeatures(starter string) (uint32, bool) {
@@ -62,41 +63,55 @@ func ConfirmedOfflineLaunch(parent context.Context, target, box string) (NativeR
 // Query the effective configuration with templates included, unlike SbieIni's
 // direct-setting query. Reject conflicting or per-image overrides.
 func verifyEffectiveOffline(starter, box string) error {
+	return verifyEffectiveSandbox(starter, box, sandboxOfflineSettings, ErrSandboxOffline)
+}
+
+func verifyEffectiveSandbox(starter, box string, settings []sandboxSetting, failure error) error {
 	name := filepath.Join(filepath.Dir(starter), "SbieDll.dll")
 	handle, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	if err != nil {
-		return ErrSandboxOffline
+		return failure
 	}
 	defer windows.FreeLibrary(handle)
 	dll := &windows.DLL{Name: "SbieDll.dll", Handle: handle}
 	query, err := dll.FindProc("SbieApi_QueryConf")
 	if err != nil {
-		return ErrSandboxOffline
+		return failure
 	}
 	section, err := windows.UTF16PtrFromString(box)
 	if err != nil {
-		return ErrSandboxOffline
+		return failure
 	}
-	for _, setting := range sandboxOfflineSettings {
-		key, _ := windows.UTF16PtrFromString(setting.key)
-		foundEnd := false
-		for i := 0; i < 32; i++ {
-			var value [1024]uint16
-			status, _, _ := query.Call(uintptr(unsafe.Pointer(section)), uintptr(unsafe.Pointer(key)), uintptr(i),
-				uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)*2))
-			switch uint32(status) {
-			case uint32(windows.STATUS_RESOURCE_NAME_NOT_FOUND):
-				foundEnd = i > 0
-			case 0:
-				if !strings.EqualFold(strings.TrimSpace(windows.UTF16ToString(value[:])), setting.value) {
-					return ErrSandboxOffline
-				}
-				continue
-			}
-			break
+
+	expected := make(map[string]map[string]int)
+	for _, setting := range settings {
+		if expected[setting.key] == nil {
+			expected[setting.key] = make(map[string]int)
 		}
-		if !foundEnd {
-			return ErrSandboxOffline
+		expected[setting.key][strings.ToLower(setting.value)]++
+	}
+	for name, values := range expected {
+		key, _ := windows.UTF16PtrFromString(name)
+		for index := 0; ; index++ {
+			if index > 32 {
+				return failure
+			}
+			var value [1024]uint16
+			status, _, _ := query.Call(uintptr(unsafe.Pointer(section)), uintptr(unsafe.Pointer(key)), uintptr(index),
+				uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)*2))
+			if uint32(status) == uint32(windows.STATUS_RESOURCE_NAME_NOT_FOUND) {
+				for _, count := range values {
+					if count != 0 {
+						return failure
+					}
+				}
+				break
+			}
+			got := strings.ToLower(strings.TrimSpace(windows.UTF16ToString(value[:])))
+			if uint32(status) != 0 || values[got] == 0 {
+				return failure
+			}
+			values[got]--
 		}
 	}
 	return nil

@@ -15,6 +15,7 @@ type SandboxProcess struct {
 }
 
 type SandboxSnapshot struct {
+	Network   string           `json:"network,omitempty"`
 	Box       string           `json:"box"`
 	Processes []SandboxProcess `json:"processes"`
 	CheckedAt time.Time        `json:"checkedAt"`
