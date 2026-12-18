@@ -189,10 +189,29 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	case "native_happ_pause", "native_happ_resume":
 		state, err := s.happSandboxes.SetPaused(strings.TrimSpace(action.Box), action.Action == "native_happ_pause")
 		if err != nil {
-			respondError(http.StatusNotFound, err.Error())
+			status := http.StatusNotFound
+			if errors.Is(err, regional.ErrHappSessionBusy) {
+				status = http.StatusConflict
+			}
+			respondError(status, err.Error())
 			return
 		}
 		writeJSON(w, map[string]string{"network": state})
+		return
+	case "native_happ_stop", "native_happ_restart":
+		result, err := s.happSandboxes.Control(r.Context(), strings.TrimSpace(action.Box), action.Action == "native_happ_restart")
+		if err != nil {
+			status := http.StatusPreconditionFailed
+			if errors.Is(err, regional.ErrHappSessionMissing) {
+				status = http.StatusNotFound
+			} else if errors.Is(err, regional.ErrHappSessionBusy) {
+				status = http.StatusConflict
+			}
+			respondError(status, err.Error())
+			return
+		}
+		s.launches.Record(result)
+		writeJSON(w, map[string]any{"native": result})
 		return
 	case "native_happ":
 		var result regional.NativeResult

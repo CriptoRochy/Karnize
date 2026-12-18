@@ -6,9 +6,11 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/config"
@@ -104,27 +106,86 @@ func (h *HappSandboxes) Launch(lifetime, request context.Context, target, proxy,
 		return NativeResult{}, err
 	}
 	armPolicy.Store(true)
-	result, err := confirmedNativeLaunch(request, target, box, func(_ context.Context, path, selected string) error {
-		if selected != box || !strings.EqualFold(path, starter) {
-			return ErrSandboxHappPolicy
-		}
-		return checkPolicy()
-	})
+	launch := func(ctx context.Context) (NativeResult, error) {
+		return confirmedNativeLaunch(ctx, target, box, func(_ context.Context, path, selected string) error {
+			if selected != box || !strings.EqualFold(path, starter) {
+				return ErrSandboxHappPolicy
+			}
+			return checkPolicy()
+		})
+	}
+	result, err := launch(request)
 	if err != nil {
 		disableHappSandbox(starter, box, policy, run)
 		return NativeResult{}, err
 	}
+
+	var lifecyclePolicy []sandboxSetting
+	for _, setting := range policy {
+		switch setting.key {
+		case "NetworkUseProxy", "AutoDelete", "AutoRemove":
+			lifecyclePolicy = append(lifecyclePolicy, setting)
+		}
+	}
+	verifyLifecycle := func() error {
+		return verifyEffectiveSandbox(starter, box, lifecyclePolicy, ErrSandboxHappPolicy)
+	}
+	entry := &happSessionEntry{
+		session: HappSession{Box: box, App: filepath.Base(target), PID: result.PID, ExpectedIP: expected.String()},
+		gate:    gate,
+		verify:  verifyLifecycle,
+		stop: func(ctx context.Context) error {
+			// A second ownership check immediately before the scoped command
+			// keeps these controls limited to the sandbox we provisioned.
+			if err := verifyLifecycle(); err != nil {
+				return err
+			}
+			return terminateHappSandbox(ctx, starter, box)
+		},
+		launch: launch,
+	}
 	handedOff = true
-	h.setGate(HappSession{Box: box, App: filepath.Base(target), PID: result.PID, ExpectedIP: expected.String()}, gate)
-	go h.watchHappSandbox(gate, starter, box, policy, run)
+	h.register(box, entry)
+	go h.watchHappSandbox(entry, starter, box, policy, run)
 	return result, nil
 }
 
-func (h *HappSandboxes) watchHappSandbox(gate *webGate, starter, box string, policy []sandboxSetting, run sandboxCommand) {
+func terminateHappSandbox(parent context.Context, starter, box string) error {
+	if !boxName.MatchString(box) || !strings.HasPrefix(box, "KarnizeH_") {
+		return ErrSandboxHappPolicy
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, starter, "/box:"+box, "/terminate")
+	cmd.Dir = filepath.Dir(starter)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if err := cmd.Run(); err != nil {
+		return ErrHappStopUnconfirmed
+	}
+	// Start.exe can return zero before all processes have exited.
+	for ctx.Err() == nil {
+		pids, err := sandboxPIDs(ctx, starter, box)
+		if err == nil && len(pids) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	return ErrHappStopUnconfirmed
+}
+
+func (h *HappSandboxes) watchHappSandbox(entry *happSessionEntry, starter, box string, policy []sandboxSetting, run sandboxCommand) {
+	gate := entry.gate
 	defer h.active.Add(-1)
-	defer h.setGate(HappSession{Box: box}, nil)
-	defer disableHappSandbox(starter, box, policy, run)
-	defer gate.close()
+	defer h.register(box, nil)
+	defer func() {
+		entry.op.Lock()
+		defer entry.op.Unlock()
+		gate.close()
+		disableHappSandbox(starter, box, policy, run)
+	}()
 	timer := time.NewTicker(5 * time.Second)
 	defer timer.Stop()
 	empty, failures := 0, 0
@@ -133,23 +194,26 @@ func (h *HappSandboxes) watchHappSandbox(gate *webGate, starter, box string, pol
 		case <-gate.ctx.Done():
 			return
 		case <-timer.C:
-			pids, err := sandboxPIDs(gate.ctx, starter, box)
-			if err != nil {
-				failures++
-				if failures >= 3 {
-					return
-				}
+			if !entry.op.TryLock() {
+				empty, failures = 0, 0
 				continue
 			}
-			failures = 0
-			if len(pids) != 0 {
-				empty = 0
-			} else {
+			pids, err := sandboxPIDs(gate.ctx, starter, box)
+			switch {
+			case err != nil:
+				failures++
+			case len(pids) != 0:
+				empty, failures = 0, 0
+			default:
 				empty++
-				if empty >= 3 {
-					return
-				}
+				failures = 0
 			}
+			if empty >= 3 || failures >= 3 {
+				gate.close()
+				entry.op.Unlock()
+				return
+			}
+			entry.op.Unlock()
 		}
 	}
 }

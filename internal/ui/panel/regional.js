@@ -213,7 +213,8 @@ function updateRegionalHappSessions() {
       row.dataset.box = session.box;
       row.innerHTML = '<div><strong data-session-app></strong><div class="meta" data-session-meta></div>' +
         '<div data-session-status></div></div><div class="regional-actions">' +
-        '<button type="button" data-session-network></button><button type="button" data-session-processes></button></div>';
+        '<button type="button" data-session-network></button><button type="button" data-session-processes></button>' +
+        '<button type="button" data-session-restart></button><button type="button" data-session-stop></button></div>';
       list.append(row);
     }
     existing.delete(session.box);
@@ -227,8 +228,11 @@ function updateRegionalHappSessions() {
     network.textContent = network.dataset.sessionNetwork === "resume"
       ? local("Проверить и вернуть сеть", "Verify and restore network")
       : local("Отключить сеть", "Pause network");
-    network.disabled = row.dataset.busy === "true";
+    const busy = row.dataset.busy === "true";
+    for (const control of row.querySelectorAll("button")) control.disabled = busy;
     row.querySelector("[data-session-processes]").textContent = local("Процессы", "Processes");
+    row.querySelector("[data-session-restart]").textContent = local("Перезапустить", "Restart");
+    row.querySelector("[data-session-stop]").textContent = local("Завершить сеанс", "End session");
   }
   for (const row of existing.values()) row.remove();
   section.hidden = !sessions.length;
@@ -366,7 +370,7 @@ async function loadRegionalForm() {
     const r = await fetch("/api/region", { method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify(payload) });
     const data = await r.json();
-    if (r.status === 409) reload.hidden = false;
+    if (r.status === 409 && ["save", "select", "create", "duplicate", "remove", "import", "web"].includes(payload.action)) reload.hidden = false;
     if (!r.ok) throw new Error(data.error || r.statusText);
     return data;
   }
@@ -803,8 +807,44 @@ async function loadRegionalForm() {
   const processSnapshot = form.querySelector("#regional-process-snapshot");
   const happSessions = form.querySelector("#regional-happ-sessions");
   const sessionMessage = happSessions.querySelector("[data-happ-session-message]");
+  function confirmHappLifecycle(box, restart) {
+    const trigger = document.activeElement;
+    const dialog = document.createElement("dialog");
+    dialog.className = "regional-dialog";
+    dialog.setAttribute("aria-label", local("Подтверждение действия", "Confirm session action"));
+    const heading = document.createElement("h2");
+    heading.textContent = restart ? local("Перезапустить сеанс?", "Restart session?") :
+      local("Завершить сеанс?", "End session?");
+    const notice = document.createElement("p");
+    notice.textContent = `${box} · ${local("Все процессы этой песочницы будут закрыты. Сохраните изменения перед подтверждением.",
+      "All processes in this sandbox will close. Save your changes before confirming.")}`;
+    const controls = document.createElement("form");
+    controls.method = "dialog";
+    const cancel = document.createElement("button");
+    cancel.type = "submit";
+    cancel.value = "cancel";
+    cancel.autofocus = true;
+    cancel.textContent = local("Отмена", "Cancel");
+    const act = document.createElement("button");
+    act.type = "submit";
+    act.value = "confirmed";
+    act.textContent = restart ? local("Перезапустить", "Restart") : local("Завершить сеанс", "End session");
+    controls.append(cancel, act);
+    dialog.append(heading, notice, controls);
+    form.append(dialog);
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => {
+        const confirmed = dialog.returnValue === "confirmed";
+        dialog.remove();
+        if (trigger?.isConnected) trigger.focus();
+        resolve(confirmed);
+      }, {once: true});
+      dialog.showModal();
+    });
+  }
+
   happSessions.addEventListener("click", async event => {
-    const button = event.target.closest("[data-session-network], [data-session-processes]");
+    const button = event.target.closest("[data-session-network], [data-session-processes], [data-session-restart], [data-session-stop]");
     if (!button || pending) return;
     const row = button.closest("[data-box]");
     if (!row || row.dataset.busy === "true") return;
@@ -815,20 +855,43 @@ async function loadRegionalForm() {
       form.querySelector("#regional-sandbox-processes").click();
       return;
     }
-    const action = button.dataset.sessionNetwork === "resume" ? "native_happ_resume" : "native_happ_pause";
+    const restart = button.hasAttribute("data-session-restart");
+    const stop = button.hasAttribute("data-session-stop");
     row.dataset.busy = "true";
-    button.disabled = true;
     try {
+      if ((restart || stop) && !await confirmHappLifecycle(box, restart)) return;
+      if (!row.isConnected) return;
+      updateRegionalHappSessions();
+      const action = restart ? "native_happ_restart" : stop ? "native_happ_stop" :
+        button.dataset.sessionNetwork === "resume" ? "native_happ_resume" : "native_happ_pause";
       const result = await profileAction({action, box});
       if (!form.isConnected) return;
-      sessionMessage.textContent = regionalHappStatus(result.network);
+      if (stop || restart) {
+        processSnapshot.hidden = true;
+        output.textContent = stop ? local("Сеанс завершён. Файлы песочницы сохранены.",
+          "Session ended. Sandbox files were kept.") : result.native?.status === "confirmed"
+          ? local("Сеанс перезапущен в той же песочнице.", "Session restarted in the same sandbox.")
+          : local("Запрос на перезапуск передан. Новый процесс пока не подтверждён.",
+            "Restart requested. The new process is not yet confirmed.");
+      } else {
+        sessionMessage.textContent = regionalHappStatus(result.network);
+      }
       await refresh(true);
     } catch (error) {
-      sessionMessage.textContent = error.message === "native_happ_session_missing"
-        ? local("Сеанс уже завершён.", "The session has ended.") : error.message;
+      const messages = {
+        native_happ_session_missing: local("Сеанс уже завершён.", "The session has ended."),
+        native_happ_session_busy: local("Дождитесь окончания операции с этим сеансом.", "Wait for the current session operation."),
+        native_happ_exit_unconfirmed: local("Перезапуск остановлен. Разрешённый выходной IP не подтверждён.",
+          "Restart stopped. The allowed exit IP was not verified."),
+        native_happ_stop_unconfirmed: local("Sandboxie не подтвердила завершение всех процессов. Прокси сеанса остановлен.",
+          "Sandboxie did not confirm that all processes exited. The session proxy is paused."),
+        native_happ_policy_unverified: local("Настройки песочницы изменились, действие остановлено.",
+          "Sandbox settings changed. The action was stopped."),
+      };
+      sessionMessage.textContent = messages[error.message] || error.message;
     } finally {
       delete row.dataset.busy;
-      button.disabled = false;
+      updateRegionalHappSessions();
     }
   });
   const processSummary = processSnapshot.querySelector("[data-process-summary]");

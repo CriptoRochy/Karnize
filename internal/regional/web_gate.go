@@ -99,12 +99,7 @@ func (g *webGate) check() bool {
 	epoch := g.epoch
 	g.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(g.ctx, webProbeTimeout)
-	defer cancel()
-	result, err := g.probe(ctx, g.upstream, webProbeTimeout)
-	ip, parseErr := netip.ParseAddr(result.IP)
-	allowed := err == nil && ctx.Err() == nil && result.Confirmed(2) &&
-		parseErr == nil && ip.Unmap() == g.expected
+	allowed := g.confirmExit(g.ctx)
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -114,6 +109,16 @@ func (g *webGate) check() bool {
 	g.checkedAt = time.Now().UTC()
 	g.setAllowedLocked(allowed)
 	return g.allowed
+}
+
+// confirmExit performs a fresh check without changing admission state.
+func (g *webGate) confirmExit(parent context.Context) bool {
+	ctx, cancel := context.WithTimeout(parent, webProbeTimeout)
+	defer cancel()
+	result, err := g.probe(ctx, g.upstream, webProbeTimeout)
+	ip, parseErr := netip.ParseAddr(result.IP)
+	return err == nil && ctx.Err() == nil && g.ctx.Err() == nil && result.Confirmed(2) &&
+		parseErr == nil && ip.Unmap() == g.expected
 }
 
 func (g *webGate) setAllowed(allowed bool) {

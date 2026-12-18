@@ -171,6 +171,15 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
           ];
           return route.fulfill({ json: { happSandbox: true, native: { box: 'KarnizeH_123', pid: 1234, status: 'confirmed' } } });
         }
+        if (body.action === 'native_happ_stop' || body.action === 'native_happ_restart') {
+          assert.equal(body.box, 'KarnizeH_123');
+          if (body.action === 'native_happ_stop') {
+            happSessions = happSessions.filter(session => session.box !== body.box);
+            return route.fulfill({ json: { native: { box: body.box, status: 'stopped' } } });
+          }
+          happSessions.find(session => session.box === body.box).pid = 2222;
+          return route.fulfill({ json: { native: { box: body.box, status: 'confirmed', pid: 2222 } } });
+        }
         if (body.action === 'native_happ_pause' || body.action === 'native_happ_resume') {
           assert.equal(body.box, 'KarnizeH_123');
           const network = body.action === 'native_happ_pause' ? 'paused' : 'allowed';
@@ -310,5 +319,18 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     assert.equal(await second.getByText('Network available · exit IP verified', { exact: true }).isVisible(), true);
     await first.getByRole('button', { name: 'Verify and restore network' }).click();
     await first.getByText('Network available · exit IP verified', { exact: true }).waitFor();
+    await first.getByRole('button', { name: 'End session' }).click();
+    const confirmDialog = page.getByRole('dialog', { name: 'Confirm session action' });
+    await confirmDialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await first.isVisible(), true);
+    await first.getByRole('button', { name: 'Restart' }).click();
+    await confirmDialog.getByRole('button', { name: 'Restart' }).click();
+    await page.getByText('Session restarted in the same sandbox.', { exact: true }).waitFor();
+    await first.getByText('PID 2222', { exact: false }).waitFor();
+    await first.getByRole('button', { name: 'End session' }).click();
+    await confirmDialog.getByRole('button', { name: 'End session' }).click();
+    await page.getByText('Session ended. Sandbox files were kept.', { exact: true }).waitFor();
+    await first.waitFor({ state: 'detached' });
+    assert.equal(await second.isVisible(), true);
   } finally { await b.close(); }
 });

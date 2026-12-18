@@ -2,7 +2,9 @@ package regional
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"slices"
 	"sync/atomic"
 
 	"github.com/CriptoRochy/Karnize/internal/netwatch"
@@ -206,8 +208,8 @@ func TestManualPauseIsScopedAndStaleChecksCannotResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sessions HappSandboxes
-	sessions.setGate(HappSession{Box: "One", App: "demo.exe", ExpectedIP: expected.String()}, first)
-	sessions.setGate(HappSession{Box: "Two", App: "other.exe", ExpectedIP: expected.String()}, second)
+	sessions.register("One", &happSessionEntry{session: HappSession{Box: "One", App: "demo.exe", ExpectedIP: expected.String()}, gate: first})
+	sessions.register("Two", &happSessionEntry{session: HappSession{Box: "Two", App: "other.exe", ExpectedIP: expected.String()}, gate: second})
 	waitOnProbe.Store(true)
 	finished := make(chan bool, 1)
 	go func() { finished <- first.check() }()
@@ -242,5 +244,85 @@ func TestManualPauseIsScopedAndStaleChecksCannotResume(t *testing.T) {
 	}
 	if _, err := sessions.SetPaused("UnmanagedBox", true); err == nil {
 		t.Fatal("accepted a box not managed by Karnize")
+	}
+}
+
+func TestHappLifecycleRestartAndStop(t *testing.T) {
+	expected, _ := parseExpectedExit("8.8.8.8")
+	lifetime, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var healthy atomic.Bool
+	healthy.Store(true)
+	probe := func(context.Context, *url.URL, time.Duration) (netwatch.IPResult, error) {
+		if healthy.Load() {
+			return netwatch.IPResult{IP: "8.8.8.8", Votes: 2}, nil
+		}
+		return netwatch.IPResult{IP: "9.9.9.9", Votes: 2}, nil
+	}
+	gate, err := startProxyGate(lifetime, &url.URL{Scheme: "socks5", Host: "127.0.0.1:10808"}, expected, probe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.close()
+	var sessions HappSandboxes
+	var calls []string
+	var stopErr error
+	var loseRouteDuringStop bool
+	entry := &happSessionEntry{
+		session: HappSession{Box: "KarnizeH_123", App: "Demo.exe", PID: 123},
+		gate:    gate,
+		verify:  func() error { calls = append(calls, "verify"); return nil },
+		stop: func(context.Context) error {
+			calls = append(calls, "stop")
+			if status, _ := gate.status(); status != "paused" {
+				t.Fatalf("stop called before network was paused: %s", status)
+			}
+			if loseRouteDuringStop {
+				healthy.Store(false)
+			}
+			return stopErr
+		},
+		launch: func(context.Context) (NativeResult, error) {
+			calls = append(calls, "launch")
+			return NativeResult{Box: "KarnizeH_123", PID: 456, Status: "confirmed"}, nil
+		},
+	}
+	sessions.register(entry.session.Box, entry)
+	healthy.Store(false)
+	if _, err := sessions.Control(lifetime, entry.session.Box, true); !errors.Is(err, ErrHappExitUnconfirmed) {
+		t.Fatalf("unsafe restart result: %v", err)
+	}
+	if !slices.Equal(calls, []string{"verify"}) {
+		t.Fatalf("called termination when the route was unavailable: %v", calls)
+	}
+	calls = nil
+	healthy.Store(true)
+	loseRouteDuringStop = true
+	if _, err := sessions.Control(lifetime, entry.session.Box, true); !errors.Is(err, ErrHappExitUnconfirmed) {
+		t.Fatalf("restarted after route changed during stop: %v", err)
+	}
+	if !slices.Equal(calls, []string{"verify", "stop"}) || sessions.NetworkStatus(entry.session.Box) != "paused" {
+		t.Fatalf("failed restart did not leave the relay paused: %v", calls)
+	}
+	loseRouteDuringStop = false
+	calls = nil
+	healthy.Store(true)
+	gate.setPaused(true)
+	result, err := sessions.Control(lifetime, entry.session.Box, true)
+	if err != nil || result.PID != 456 || sessions.Sessions()[0].PID != 456 ||
+		sessions.NetworkStatus(entry.session.Box) != "paused" || !slices.Equal(calls, []string{"verify", "stop", "launch"}) {
+		t.Fatalf("restart result = %+v, %v; status = %s; calls = %v", result, err, sessions.NetworkStatus(entry.session.Box), calls)
+	}
+	stopErr = ErrHappStopUnconfirmed
+	if _, err := sessions.Control(lifetime, entry.session.Box, false); !errors.Is(err, stopErr) || gate.ctx.Err() != nil {
+		t.Fatalf("failed stop reported success: %v", err)
+	}
+	stopErr = nil
+	result, err = sessions.Control(lifetime, entry.session.Box, false)
+	if err != nil || result.Status != "stopped" || len(sessions.Sessions()) != 0 {
+		t.Fatalf("stop result = %+v, %v", result, err)
+	}
+	if _, err = sessions.Control(lifetime, entry.session.Box, true); !errors.Is(err, ErrHappSessionMissing) {
+		t.Fatalf("stopped sandbox could be restarted: %v", err)
 	}
 }
