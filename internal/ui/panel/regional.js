@@ -54,6 +54,14 @@ function regional() {
         <div class="regional-actions">
           <button type="button" data-setup-select disabled>${local("Выбрать песочницу", "Use this sandbox")}</button>
         </div>
+        <div data-setup-create-row hidden>
+          <label>${local("Имя новой песочницы", "New sandbox name")}
+            <input data-setup-box-name placeholder="Karnize_NL" maxlength="32" autocomplete="off">
+          </label>
+          <p class="meta">${local("Создаёт стандартную песочницу. Для EXE действует политика сети Sandboxie и Windows.",
+            "Creates a standard sandbox. EXEs follow the Sandboxie and Windows network policy.")}</p>
+          <button type="button" data-setup-create disabled>${local("Создать песочницу", "Create sandbox")}</button>
+        </div>
         <label>${local("Локальный прокси из Happ", "Local proxy from Happ")}
           <input data-setup-proxy placeholder="socks5://127.0.0.1:10808" maxlength="128">
         </label>
@@ -438,10 +446,11 @@ async function loadRegionalForm() {
   });
   const setup = form.querySelector("#regional-setup");
   const setupTrigger = form.querySelector("#regional-open-setup");
-  const setupUI = Object.fromEntries(["components", "box", "select", "proxy", "probe", "apply", "exit", "close", "message"]
+  const setupUI = Object.fromEntries(["components", "box", "select", "box-name", "create-row", "create", "proxy", "probe", "apply", "exit", "close", "message"]
     .map(key => [key, setup.querySelector(`[data-setup-${key}]`)]));
   let setupBusy = false;
   let setupLoaded = false;
+  let sandboxCreationAvailable = false;
   let previousProxy = "";
   let verifiedProxy = null;
 
@@ -453,13 +462,16 @@ async function loadRegionalForm() {
     setupUI.exit.disabled = setupBusy || !verified || previousProxy !== verifiedProxy.proxy;
     setupUI.select.disabled = setupBusy || !setupUI.box.value;
     setupUI.box.disabled = setupBusy || !setupUI.box.options.length;
+    setupUI["create-row"].hidden = !sandboxCreationAvailable;
+    setupUI["box-name"].disabled = setupBusy || !sandboxCreationAvailable;
+    setupUI.create.disabled = setupBusy || !sandboxCreationAvailable || !setupUI["box-name"].value.trim();
     setupUI.close.disabled = setupBusy;
   }
 
-  async function setupRequest(action) {
+  async function setupRequest(action, extra = {}) {
     const proxy = setupUI.proxy.value.trim();
     const response = await fetch("/api/region", {method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({action, proxy, previous_proxy:previousProxy})});
+      body:JSON.stringify({action, proxy, previous_proxy:previousProxy, ...extra})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     return result;
@@ -472,6 +484,18 @@ async function loadRegionalForm() {
         "Two services did not confirm the same exit IP. Check the connection and proxy endpoint in Happ."),
       happ_proxy_changed: local("Настройки изменились в другом окне. Откройте настройку заново.",
         "Settings changed in another window. Reopen setup."),
+      invalid_sandbox_name: local("Введите имя из латинских букв, цифр или подчёркиваний. Системные имена зарезервированы.",
+        "Use letters A–Z, digits or underscores. System names are reserved."),
+      sandbox_name_exists: local("Песочница или раздел конфигурации с таким именем уже существует.",
+        "A sandbox or configuration section with this name already exists."),
+      sandbox_creation_unavailable: local("Нужны работающая служба Sandboxie и SbieIni.exe.",
+        "Creation requires the running Sandboxie service and SbieIni.exe."),
+      sandbox_config_unavailable: local("Не удалось прочитать конфигурацию Sandboxie.",
+        "Could not read the Sandboxie configuration."),
+      sandbox_write_failed: local("Sandboxie не приняла изменение. Проверьте права на изменение конфигурации.",
+        "Sandboxie rejected the update. Check configuration edit permissions."),
+      sandbox_creation_unverified: local("Создание не подтверждено. Проверьте список в Sandboxie Plus перед повторной попыткой.",
+        "Creation is unconfirmed. Check Sandboxie Plus before retrying."),
       happ_proxy_save_failed: local("Не удалось записать настройки Karnize.", "Could not write Karnize settings."),
     };
     return errors[error.message] || local("Проверка не удалась. Повторите попытку.", "Check failed. Try again.");
@@ -481,6 +505,8 @@ async function loadRegionalForm() {
     if (pending || setupBusy) return;
     setupBusy = true;
     setupLoaded = false;
+    sandboxCreationAvailable = false;
+    setupUI["box-name"].value = "";
     previousProxy = "";
     verifiedProxy = null;
     setupUI.components.replaceChildren();
@@ -493,6 +519,7 @@ async function loadRegionalForm() {
       const result = await setupRequest("setup_status");
       if (!setup.open || !form.isConnected) return;
       const status = result.setup;
+      sandboxCreationAvailable = Boolean(status.sandboxieCanCreate);
       const service = {
         running: local("работает", "running"), stopped: local("остановлена", "stopped"),
         missing: local("отсутствует", "missing"), transitioning: local("меняет состояние", "transitioning"),
@@ -518,6 +545,27 @@ async function loadRegionalForm() {
       setupUI.message.textContent = status.sandboxieError || (!boxes.length
         ? local("Песочницы не обнаружены. Проверьте их в Sandboxie Plus.", "No sandboxes were found. Check Sandboxie Plus.")
         : "");
+    } catch (error) {
+      setupUI.message.textContent = setupError(error);
+    } finally { setupBusy = false; updateSetupControls(); }
+  });
+
+  setupUI["box-name"].addEventListener("input", updateSetupControls);
+  setupUI.create.addEventListener("click", async () => {
+    if (setupUI.create.disabled) return;
+    const box = setupUI["box-name"].value.trim();
+    setupBusy = true;
+    updateSetupControls();
+    setupUI.message.textContent = local("Создаём песочницу…", "Creating sandbox…");
+    try {
+      const result = await setupRequest("setup_create_sandbox", {box});
+      if (!setup.open || !form.isConnected) return;
+      if (![...setupUI.box.options].some(option => option.value === result.box)) {
+        setupUI.box.add(new Option(result.box));
+      }
+      setupUI.box.value = result.box;
+      setupUI["box-name"].value = "";
+      setupUI.message.textContent = `${local("Песочница создана", "Sandbox created")} · ${result.box}`;
     } catch (error) {
       setupUI.message.textContent = setupError(error);
     } finally { setupBusy = false; updateSetupControls(); }

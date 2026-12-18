@@ -21,3 +21,5 @@ func DiscoverApplications() []Application { return nil }
 func sandboxieStarter() (string, error) { return "", errors.New("Sandboxie requires Windows") }
 
 func sandboxieSetup() SetupStatus { return SetupStatus{SandboxieService: "unsupported"} }
+
+func CreateSandbox(context.Context, string) error { return ErrSandboxTool }

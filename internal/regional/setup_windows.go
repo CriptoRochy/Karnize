@@ -68,6 +68,7 @@ func sandboxieSetup() SetupStatus {
 		return status
 	}
 	status.SandboxieFound = true
+	status.SandboxieCanCreate = status.SandboxieService == "running" && sandboxieIni(starter) != ""
 	boxes, err := listSandboxes(starter)
 	if err != nil {
 		status.SandboxieError = err.Error()

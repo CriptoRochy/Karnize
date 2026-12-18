@@ -154,9 +154,14 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
         if (body.action === 'setup_status') {
           return route.fulfill({ json: { proxy: 'socks5://127.0.0.1:10808', setup: {
-            sandboxieFound: true, sandboxieService: 'running', sandboxieBoxes: ['OtherBox'],
+            sandboxieFound: true, sandboxieService: 'running', sandboxieCanCreate: true, sandboxieBoxes: ['OtherBox'],
             nodeAvailable: true, browserFiles: true,
           } } });
+        }
+        if (body.action === 'setup_create_sandbox') {
+          if (body.box === 'OtherBox') return route.fulfill({ status: 409, json: { error: 'sandbox_name_exists' } });
+          assert.equal(body.box, 'Karnize_NL');
+          return route.fulfill({ json: { box: body.box } });
         }
         if (['setup_probe', 'setup_apply'].includes(body.action)) {
           assert.equal(body.proxy, 'http://127.0.0.1:10809');
@@ -242,8 +247,14 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     await locate('[data-setup-exit]').click();
     assert.equal(await locate('[name=expected_exit]').inputValue(), '8.8.8.8');
     await locate('#regional-open-setup').click();
+    await locate('[data-setup-box-name]').fill('OtherBox');
+    await locate('[data-setup-create]').click();
+    await page.getByText('A sandbox or configuration section with this name already exists.', { exact: true }).waitFor();
+    await locate('[data-setup-box-name]').fill('Karnize_NL');
+    await locate('[data-setup-create]').click();
+    await page.getByText('Sandbox created · Karnize_NL', { exact: true }).waitFor();
     await locate('[data-setup-select]').click();
-    assert.equal(await locate('[name=box]').inputValue(), 'OtherBox');
+    assert.equal(await locate('[name=box]').inputValue(), 'Karnize_NL');
     assert.equal(await locate('[name=windows_network]').isChecked(), false);
   } finally { await b.close(); }
 });

@@ -7,12 +7,13 @@ import (
 )
 
 type SetupStatus struct {
-	SandboxieFound   bool     `json:"sandboxieFound"`
-	SandboxieService string   `json:"sandboxieService"`
-	SandboxieBoxes   []string `json:"sandboxieBoxes"`
-	SandboxieError   string   `json:"sandboxieError,omitempty"`
-	NodeAvailable    bool     `json:"nodeAvailable"`
-	BrowserFiles     bool     `json:"browserFiles"`
+	SandboxieCanCreate bool     `json:"sandboxieCanCreate"`
+	SandboxieFound     bool     `json:"sandboxieFound"`
+	SandboxieService   string   `json:"sandboxieService"`
+	SandboxieBoxes     []string `json:"sandboxieBoxes"`
+	SandboxieError     string   `json:"sandboxieError,omitempty"`
+	NodeAvailable      bool     `json:"nodeAvailable"`
+	BrowserFiles       bool     `json:"browserFiles"`
 }
 
 func RegionalSetup() SetupStatus {

@@ -59,6 +59,18 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	case "setup_status":
 		writeJSON(w, map[string]any{"setup": regional.RegionalSetup(), "proxy": s.G.HappProxy()})
 		return
+	case "setup_create_sandbox":
+		name := strings.TrimSpace(action.Box)
+		if err := regional.CreateSandbox(r.Context(), name); err != nil {
+			status := http.StatusUnprocessableEntity
+			if errors.Is(err, regional.ErrSandboxExists) {
+				status = http.StatusConflict
+			}
+			respondError(status, err.Error())
+			return
+		}
+		writeJSON(w, map[string]string{"box": name})
+		return
 	case "setup_probe", "setup_apply":
 		proxy, parseErr := config.ParseHappProxy(action.Proxy)
 		if parseErr != nil || proxy == nil {
