@@ -1,6 +1,13 @@
 package guard
 
-import "time"
+import (
+	"errors"
+	"time"
+
+	"github.com/CriptoRochy/Karnize/internal/config"
+)
+
+var ErrHappProxyChanged = errors.New("Happ proxy configuration changed; reopen setup")
 
 // HappState is an observation of traffic sent through the configured local proxy.
 type HappState struct {
@@ -46,4 +53,35 @@ func (g *Guard) HandleHappProbe(now time.Time, proxy string, ips []string, elaps
 		g.happ.DurationMS = elapsed[0].Milliseconds()
 	}
 	g.publish(now)
+}
+
+// SaveHappProxy commits the new proxy only if the configuration tested in the
+// setup dialog is still current and the updated configuration can be saved.
+func (g *Guard) SaveHappProxy(now time.Time, previous, endpoint string) error {
+	proxy, err := config.ParseHappProxy(endpoint)
+	if err != nil {
+		return err
+	}
+	if proxy == nil {
+		return errors.New("enter a Happ proxy address")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cfg.HappProxy != previous {
+		return ErrHappProxyChanged
+	}
+	if g.cfg.HappProxy == proxy.String() {
+		return nil
+	}
+	next := g.cfg.Clone()
+	next.HappProxy = proxy.String()
+	if g.d.SaveConfig != nil {
+		if err := g.d.SaveConfig(next.Clone()); err != nil {
+			return err
+		}
+	}
+	g.cfg = next
+	g.happ = HappState{}
+	g.publish(now)
+	return nil
 }

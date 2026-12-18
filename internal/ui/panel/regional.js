@@ -46,6 +46,25 @@ function regional() {
       <p data-regional-web-network role="status" hidden></p>
       <button class="btn" type="button" data-op="check_happ_now">${t("check")}</button>
       <a href="#settings">${t("happ_proxy")}</a>
+      <button type="button" id="regional-open-setup">${local("Настроить подключения", "Set up connections")}</button>
+      <dialog id="regional-setup" class="regional-dialog regional-setup" aria-labelledby="regional-setup-title">
+        <h2 id="regional-setup-title">${local("Настройка подключений", "Connection setup")}</h2>
+        <div class="regional-setup-status" data-setup-components></div>
+        <label>${local("Песочница Sandboxie", "Sandboxie box")} <select data-setup-box></select></label>
+        <div class="regional-actions">
+          <button type="button" data-setup-select disabled>${local("Выбрать песочницу", "Use this sandbox")}</button>
+        </div>
+        <label>${local("Локальный прокси из Happ", "Local proxy from Happ")}
+          <input data-setup-proxy placeholder="socks5://127.0.0.1:10808" maxlength="128">
+        </label>
+        <div class="regional-actions">
+          <button type="button" data-setup-probe disabled>${local("Проверить адрес", "Verify endpoint")}</button>
+          <button type="button" data-setup-apply disabled>${local("Сохранить прокси", "Save proxy")}</button>
+          <button type="button" data-setup-exit disabled>${local("Подставить IP для Edge", "Use IP for Edge")}</button>
+          <button type="button" data-setup-close>${local("Закрыть", "Close")}</button>
+        </div>
+        <p data-setup-message role="status"></p>
+      </dialog>
     </div>
     <div id="regional-profiles" hidden>
       <label>${local("Профиль", "Profile")} <select id="regional-active"></select></label>
@@ -417,6 +436,128 @@ async function loadRegionalForm() {
     apply({locale, timezone, location:{latitude, longitude}});
     changes();
   });
+  const setup = form.querySelector("#regional-setup");
+  const setupTrigger = form.querySelector("#regional-open-setup");
+  const setupUI = Object.fromEntries(["components", "box", "select", "proxy", "probe", "apply", "exit", "close", "message"]
+    .map(key => [key, setup.querySelector(`[data-setup-${key}]`)]));
+  let setupBusy = false;
+  let setupLoaded = false;
+  let previousProxy = "";
+  let verifiedProxy = null;
+
+  function updateSetupControls() {
+    const verified = Boolean(verifiedProxy && verifiedProxy.input === setupUI.proxy.value.trim());
+    setupUI.proxy.disabled = setupBusy || !setupLoaded;
+    setupUI.probe.disabled = setupBusy || !setupLoaded || !setupUI.proxy.value.trim();
+    setupUI.apply.disabled = setupBusy || !verified;
+    setupUI.exit.disabled = setupBusy || !verified || previousProxy !== verifiedProxy.proxy;
+    setupUI.select.disabled = setupBusy || !setupUI.box.value;
+    setupUI.box.disabled = setupBusy || !setupUI.box.options.length;
+    setupUI.close.disabled = setupBusy;
+  }
+
+  async function setupRequest(action) {
+    const proxy = setupUI.proxy.value.trim();
+    const response = await fetch("/api/region", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action, proxy, previous_proxy:previousProxy})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
+  }
+
+  function setupError(error) {
+    const errors = {
+      invalid_happ_proxy: local("Укажите локальный HTTP или SOCKS5 прокси с портом.", "Enter a local HTTP or SOCKS5 proxy with a port."),
+      happ_proxy_unverified: local("Два сервиса не подтвердили один выходной IP. Проверьте подключение и адрес прокси в Happ.",
+        "Two services did not confirm the same exit IP. Check the connection and proxy endpoint in Happ."),
+      happ_proxy_changed: local("Настройки изменились в другом окне. Откройте настройку заново.",
+        "Settings changed in another window. Reopen setup."),
+      happ_proxy_save_failed: local("Не удалось записать настройки Karnize.", "Could not write Karnize settings."),
+    };
+    return errors[error.message] || local("Проверка не удалась. Повторите попытку.", "Check failed. Try again.");
+  }
+
+  setupTrigger.addEventListener("click", async () => {
+    if (pending || setupBusy) return;
+    setupBusy = true;
+    setupLoaded = false;
+    previousProxy = "";
+    verifiedProxy = null;
+    setupUI.components.replaceChildren();
+    setupUI.box.replaceChildren();
+    setupUI.proxy.value = "";
+    setupUI.message.textContent = local("Проверяем компоненты…", "Checking components…");
+    updateSetupControls();
+    setup.showModal();
+    try {
+      const result = await setupRequest("setup_status");
+      if (!setup.open || !form.isConnected) return;
+      const status = result.setup;
+      const service = {
+        running: local("работает", "running"), stopped: local("остановлена", "stopped"),
+        missing: local("отсутствует", "missing"), transitioning: local("меняет состояние", "transitioning"),
+      };
+      for (const [label, value] of [
+        ["Sandboxie Start.exe", status.sandboxieFound],
+        [local("Служба Sandboxie", "Sandboxie service"), service[status.sandboxieService] || local("нет данных", "unknown")],
+        ["Node.js", status.nodeAvailable],
+        [local("Файлы браузерного модуля", "Browser module files"), status.browserFiles],
+      ]) {
+        const row = document.createElement("p");
+        row.textContent = `${label} · ${typeof value === "boolean" ? value ? local("найдено", "found") : local("не найдено", "not found") : value}`;
+        setupUI.components.append(row);
+      }
+      const boxes = status.sandboxieBoxes || [];
+      setupUI.box.replaceChildren(...boxes.map(box => new Option(box)));
+      const selected = boxes.find(box => box.toLowerCase() === native.elements.box.value.trim().toLowerCase());
+      if (selected) setupUI.box.value = selected;
+      else if (boxes.length !== 1) setupUI.box.selectedIndex = -1;
+      previousProxy = result.proxy;
+      setupUI.proxy.value = previousProxy;
+      setupLoaded = true;
+      setupUI.message.textContent = status.sandboxieError || (!boxes.length
+        ? local("Песочницы не обнаружены. Проверьте их в Sandboxie Plus.", "No sandboxes were found. Check Sandboxie Plus.")
+        : "");
+    } catch (error) {
+      setupUI.message.textContent = setupError(error);
+    } finally { setupBusy = false; updateSetupControls(); }
+  });
+
+  setupUI.proxy.addEventListener("input", updateSetupControls);
+  setupUI.box.addEventListener("change", updateSetupControls);
+  setupUI.close.addEventListener("click", () => setup.close());
+  setup.addEventListener("cancel", event => { if (setupBusy) event.preventDefault(); });
+  setupUI.select.addEventListener("click", () => {
+    native.elements.box.value = setupUI.box.value;
+    native.elements.windows_network.checked = false;
+    setup.close();
+    output.textContent = local("Песочница выбрана для текущего запуска.", "Sandbox selected for the current launch.");
+  });
+  async function checkSetupProxy(apply) {
+    if (setupBusy || (apply && setupUI.apply.disabled)) return;
+    const input = setupUI.proxy.value.trim();
+    verifiedProxy = null;
+    setupBusy = true;
+    updateSetupControls();
+    setupUI.message.textContent = local("Проверяем выход через прокси…", "Checking proxy egress…");
+    try {
+      const result = await setupRequest(apply ? "setup_apply" : "setup_probe");
+      if (!setup.open || !form.isConnected) return;
+      verifiedProxy = {...result, input};
+      if (apply) previousProxy = result.proxy;
+      setupUI.message.textContent = `${apply ? local("Прокси сохранён", "Proxy saved") : local("Выходной IP подтверждён", "Exit IP verified")} · ${result.ip}`;
+    } catch (error) {
+      setupUI.message.textContent = setupError(error);
+    } finally { setupBusy = false; updateSetupControls(); }
+  }
+  setupUI.probe.addEventListener("click", () => checkSetupProxy(false));
+  setupUI.apply.addEventListener("click", () => checkSetupProxy(true));
+  setupUI.exit.addEventListener("click", () => {
+    if (setupUI.exit.disabled) return;
+    fields.expected_exit.value = verifiedProxy.ip;
+    setup.close();
+  });
+
   function chooseExport() {
     const trigger = document.activeElement;
     const dialog = document.createElement("dialog");

@@ -207,19 +207,3 @@ type NativeResult struct {
 	Status string `json:"status"`
 	PID    uint32 `json:"pid,omitempty"`
 }
-
-func sandboxieStarter() (string, error) {
-	for _, base := range []string{os.Getenv("ProgramW6432"), os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
-		if base == "" {
-			continue
-		}
-		for _, folder := range []string{"Sandboxie-Plus", "Sandboxie"} {
-			starter := filepath.Join(base, folder, "Start.exe")
-			if info, err := os.Stat(starter); err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			return starter, nil
-		}
-	}
-	return "", errors.New("install Sandboxie Plus in its standard Program Files location")
-}

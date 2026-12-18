@@ -17,3 +17,7 @@ func ConfirmedNativeLaunch(ctx context.Context, target, box string) (NativeResul
 func replaceProfileFile(source, target string) error { return os.Rename(source, target) }
 
 func DiscoverApplications() []Application { return nil }
+
+func sandboxieStarter() (string, error) { return "", errors.New("Sandboxie requires Windows") }
+
+func sandboxieSetup() SetupStatus { return SetupStatus{SandboxieService: "unsupported"} }

@@ -1,6 +1,11 @@
 package guard
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/CriptoRochy/Karnize/internal/config"
+)
 
 func TestHappMonitorRecoversAndDiscardsOldEndpoint(t *testing.T) {
 	h := newHarness(t, vpnIP)
@@ -41,5 +46,33 @@ func TestWindowsVPNStatusMatchesPhonebook(t *testing.T) {
 	h.g.SetVPNStatus("Office", false, "disconnected")
 	if h.g.Snapshot(h.now).WindowsVPNStatus != "" {
 		t.Fatal("old phone book status leaked")
+	}
+}
+
+func TestSaveHappProxyHandlesConflictsAndDiskFailure(t *testing.T) {
+	h := newHarness(t, vpnIP)
+	old := h.g.HappProxy()
+	next := "http://127.0.0.1:18089"
+	h.g.HandleHappProbe(h.now, old, []string{vpnIP})
+	diskError := errors.New("disk unavailable")
+	h.g.d.SaveConfig = func(*config.Config) error { return diskError }
+	if err := h.g.SaveHappProxy(h.now, old, next); !errors.Is(err, diskError) {
+		t.Fatalf("want save error, got %v", err)
+	}
+	if h.g.HappProxy() != old || !h.g.Snapshot(h.now).Happ.Checked {
+		t.Fatal("failed save changed the active configuration or observation")
+	}
+	h.g.d.SaveConfig = func(c *config.Config) error {
+		h.saved = c
+		return nil
+	}
+	if err := h.g.SaveHappProxy(h.now, "stale", next); !errors.Is(err, ErrHappProxyChanged) || h.saved != nil {
+		t.Fatalf("stale config was accepted: %v", err)
+	}
+	if err := h.g.SaveHappProxy(h.now, old, next); err != nil {
+		t.Fatal(err)
+	}
+	if h.g.HappProxy() != next || h.saved.HappProxy != next || h.g.Snapshot(h.now).Happ.Checked {
+		t.Fatal("save failed to replace the endpoint and invalidate its old observation")
 	}
 }

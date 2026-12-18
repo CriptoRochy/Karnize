@@ -152,6 +152,17 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
         const body = route.request().postDataJSON();
         if (body.action === 'applications') return route.fulfill({ json: { applications: [] } });
         if (body.action === 'sandbox_list') return route.fulfill({ json: { boxes: ['OtherBox'] } });
+        if (body.action === 'setup_status') {
+          return route.fulfill({ json: { proxy: 'socks5://127.0.0.1:10808', setup: {
+            sandboxieFound: true, sandboxieService: 'running', sandboxieBoxes: ['OtherBox'],
+            nodeAvailable: true, browserFiles: true,
+          } } });
+        }
+        if (['setup_probe', 'setup_apply'].includes(body.action)) {
+          assert.equal(body.proxy, 'http://127.0.0.1:10809');
+          assert.equal(body.previous_proxy, 'socks5://127.0.0.1:10808');
+          return route.fulfill({ json: { proxy: body.proxy, ip: '8.8.8.8' } });
+        }
         if (body.action === 'validate_export') {
           return route.fulfill({ status: 400, json: { error: 'Invalid time zone' } });
         }
@@ -218,5 +229,21 @@ test('rebases independent edits and keeps launch choices explicit', { timeout: 2
     }
     await page.getByText('Region saved.').waitFor();
     assert.equal(profile.location.latitude, 43.6532);
+
+    await locate('#regional-open-setup').click();
+    await page.getByText('Sandboxie service · running', { exact: true }).waitFor();
+    assert.equal(await locate('[data-setup-apply]').isDisabled(), true);
+    await locate('[data-setup-proxy]').fill('http://127.0.0.1:10809');
+    await locate('[data-setup-probe]').click();
+    await page.getByText('Exit IP verified · 8.8.8.8', { exact: true }).waitFor();
+    assert.equal(await locate('[data-setup-exit]').isDisabled(), true);
+    await locate('[data-setup-apply]').click();
+    await page.getByText('Proxy saved · 8.8.8.8', { exact: true }).waitFor();
+    await locate('[data-setup-exit]').click();
+    assert.equal(await locate('[name=expected_exit]').inputValue(), '8.8.8.8');
+    await locate('#regional-open-setup').click();
+    await locate('[data-setup-select]').click();
+    assert.equal(await locate('[name=box]').inputValue(), 'OtherBox');
+    assert.equal(await locate('[name=windows_network]').isChecked(), false);
   } finally { await b.close(); }
 });

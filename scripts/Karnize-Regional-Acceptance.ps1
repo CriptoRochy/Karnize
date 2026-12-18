@@ -28,6 +28,7 @@ $starter = @($roots | Where-Object { (Test-Path -LiteralPath (Join-Path $_ 'Sand
 Test-RegionalDependency 'SandboxieStartExePresent' ($starter.Count -gt 0)
 $manual = [ordered]@{
     UpgradePreservesSessions = 'Verify an existing Edge session remains available after installing the update.'
+    ConnectionSetup = 'Open connection setup. Compare Sandboxie boxes and service state with Windows, reject an invalid Happ endpoint, then verify and save a real loopback Happ proxy. Confirm that filling the Edge exit IP is explicit.'
     SandboxieList = 'Refresh the sandbox list and compare the entries with Sandboxie Plus.'
     ExePicker = 'Select and cancel a harmless EXE with Unicode and spaces in its path.'
     SandboxieSelection = 'Refresh with an unavailable sandbox name. Verify selection is retained and launch is refused.'

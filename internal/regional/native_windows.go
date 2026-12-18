@@ -70,6 +70,10 @@ func ListSandboxes() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return listSandboxes(starter)
+}
+
+func listSandboxes(starter string) ([]string, error) {
 	name := filepath.Join(filepath.Dir(starter), "SbieDll.dll")
 	handle, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	if err != nil {
@@ -150,7 +154,7 @@ func ConfirmedNativeLaunch(parent context.Context, target, box string) (NativeRe
 	if err != nil {
 		return NativeResult{}, err
 	}
-	boxes, err := ListSandboxes()
+	boxes, err := listSandboxes(starter)
 	if err != nil {
 		return NativeResult{}, fmt.Errorf("cannot verify the selected sandbox: %w", err)
 	}

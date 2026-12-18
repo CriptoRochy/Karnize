@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/CriptoRochy/Karnize/internal/app"
+	"github.com/CriptoRochy/Karnize/internal/config"
+	"github.com/CriptoRochy/Karnize/internal/guard"
+	"github.com/CriptoRochy/Karnize/internal/netwatch"
 	"github.com/CriptoRochy/Karnize/internal/regional"
 )
 
@@ -32,6 +35,8 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	var action struct {
+		Proxy             string           `json:"proxy"`
+		PreviousProxy     string           `json:"previous_proxy"`
 		Revision          string           `json:"revision"`
 		Action            string           `json:"action"`
 		Target            string           `json:"target"`
@@ -51,6 +56,41 @@ func (s *Server) regionAction(ctx context.Context, w http.ResponseWriter, r *htt
 	target := strings.TrimSpace(action.Target)
 	var err error
 	switch action.Action {
+	case "setup_status":
+		writeJSON(w, map[string]any{"setup": regional.RegionalSetup(), "proxy": s.G.HappProxy()})
+		return
+	case "setup_probe", "setup_apply":
+		proxy, parseErr := config.ParseHappProxy(action.Proxy)
+		if parseErr != nil || proxy == nil {
+			respondError(http.StatusBadRequest, "invalid_happ_proxy")
+			return
+		}
+		if action.Action == "setup_apply" && s.G.HappProxy() != action.PreviousProxy {
+			respondError(http.StatusConflict, "happ_proxy_changed")
+			return
+		}
+		probe, probeErr := netwatch.HappIP(r.Context(), proxy, 4*time.Second)
+		if probeErr != nil || !probe.Confirmed(2) {
+			respondError(http.StatusUnprocessableEntity, "happ_proxy_unverified")
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		if action.Action == "setup_apply" {
+			now := time.Now()
+			if err := s.G.SaveHappProxy(now, action.PreviousProxy, proxy.String()); err != nil {
+				if errors.Is(err, guard.ErrHappProxyChanged) {
+					respondError(http.StatusConflict, "happ_proxy_changed")
+				} else {
+					respondError(http.StatusInternalServerError, "happ_proxy_save_failed")
+				}
+				return
+			}
+			s.G.HandleHappProbe(now, proxy.String(), []string{probe.IP})
+		}
+		writeJSON(w, map[string]any{"ip": probe.IP, "proxy": proxy.String()})
+		return
 	case "validate_export":
 		if err = regional.ValidateProfileName(action.Name); err == nil {
 			if err = action.Profile.Validate(); err == nil {
